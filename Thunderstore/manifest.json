@@ -1,8 +1,8 @@
 {
   "name": "Crawlspace2MP",
-  "version_number": "1.2.6",
+  "version_number": "2.0.0",
   "website_url": "https://github.com/misterbubb/Crawlspace2MP",
-  "description": "Adds online multiplayer support to Crawlspace 2 using BepInEx.",
+  "description": "Adds online multiplayer support to Crawlspace 2",
   "dependencies": [
     "BepInEx-BepInExPack-5.4.2304"
   ]

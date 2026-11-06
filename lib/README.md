@@ -19,6 +19,9 @@ Build dependencies go here. These are not included in the repo — copy them fro
 - `UnityEngine.InputLegacyModule.dll`
 - `UnityEngine.AssetBundleModule.dll`
 - `UnityEngine.TextRenderingModule.dll`
+- `Unity.TextMeshPro.dll`
+- `UnityEngine.TextCoreFontEngineModule.dll`
+- `UnityEngine.TextCoreTextEngineModule.dll`
 - `UnityEngine.XRModule.dll`
 - `Unity.InputSystem.dll`
 - `Unity.XR.Management.dll`

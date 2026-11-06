@@ -1,85 +1,40 @@
 # Changelog
 
-## \[1.2.6]
+## \[2.0.0]
 
-* disabled pausing when in a multiplayer session
-* reduced logging
+### Multiplayer and reliability
 
-## \[1.2.5]
+* Expand lobby support to 10 players, with host migration, safer packet validation, version checks, and more reliable player and monster state synchronization.
+* Improve monster, painting, battery, vent, and voice cleanup when players disconnect, die, or change scenes.
+* Fix multiplayer ghost and spectator behavior, including keeping a surviving host from being stranded as a spectator after the rest of the party dies.
+* Add a public API for custom multiplayer game modes, including host-selected modes and synchronized mode messages.
 
-* more voice chat stuff
-* race condition fixes
-* code cleanup
-* stuff
+### Lobby and session options
 
-## \[1.2.2]
+* Add adjustable lobby capacity, friends-only or invite-only access, and a door-based ready check.
+* Add session settings for team exit charging, individual Henrys, Gauntlet rules, and ghost voice access.
+* In team exit mode, each living player charges their share; shares are recalculated when someone dies or leaves.
+* Add Gauntlet with selectable wipe rules. Gauntlet progress is session-only, preserves campaign saves, and returns the group to Home after a wipe.
+* Synchronize night starts and exits for everyone, including the game's fade and door sound.
 
-* fixed a ton of ghost issues
-* sync fixes
-* a ton of other stuff that i cant remember
+### Voice chat
 
-## \[1.2.1]
+* Add microphone volume controls up to 200% and received voice gain controls up to +12 dB, with soft peak limiting.
+* Add a host-controlled ghost voice option: everyone can hear ghosts, or only ghosts can hear them.
+* Improve voice cleanup and reduce repetitive audio and font warnings in the log.
 
-* fixed ghost falling out of the map.
+### Entities, gameplay, and progression
 
-## \[1.2]
+* Make ghost visibility follow what living players can see, including entities and changed paintings.
+* Add individually owned Henrys that are visible to everyone and can attack living players; improve their movement and effects synchronization.
+* Improve shared death jumpscares under the Gauntlet rule where one death wipes the group.
+* Fix low-power dark ambience continuing for ghosts and limit Smile's spawn distance.
+* Improve campaign progression, puzzle, battery, exit-door, and spectator handling across multiplayer sessions.
 
-* Puzzle Fixes
-* Minimap Fixes
-* Ghost Fixes
+### Interface and maintenance
 
-## \[1.1.5]
-
-### UI
-
-* Redesigned multiplayer panel with smaller buttons and better layout
-* Added Paste and Join button so friends can share lobby codes
-* Fixed laser pointer being hard to see when pointing at the UI
-* Added a message in the PreHome scene telling players to complete Night 0 first
-
-### Bug Fixes
-
-* Fixed puzzles becoming permanently stuck after a player dies while solving one
-* Fixed vent map showing all vents as off/red for the client
-* Fixed client puzzle completions not counting when the host is a ghost
-* Fixed dead player's battery not fully disappearing for the other player
-* Fixed partner sometimes being invisible after loading into a night
-* Removed a ton of debug logging
-
-### Additions
-
-* Added support for more than 2 players
-
-## \[1.1.3]
-
-* Fixed mod not working in mod managers
-
-## \[1.1.2]
-
-* New world-space VR multiplayer panel with laser pointer
-* Fixed battery placement at the exit door
-* Fixed painting kills syncing between players
-* Fixed vent map indicators on client
-* Fixed puzzles auto-completing when both players use the same puzzle
-* Fixed dead player battery blocking their partner
-* Fixed clown killing the client while they were looking at it
-* Fixed ghost players still getting chased by monsters
-
-## \[1.1.1]
-
-* Fixed puzzle progress getting wiped when the host dies
-* Fixed client not being able to use the exit door when host is a ghost
-* Fixed clown ignoring client's line of sight
-* Fixed ghost players still being targeted by monsters
-* Fixed dead player battery blocking puzzle stations
-* Fixed painting killing both players at once
-* Disabled voice chat
-
-## \[1.1.0]
-
-* Initial multiplayer release
-
-## \[1.0.0]
-
-* Initial release
+* Redesign the multiplayer interface
+* Add player-count, privacy, and ready status to the lobby, and improve the ready-up indicator and door interaction.
+* Improve microphone device-name display, friend list layout, button hover states, panel transparency, and version label placement.
+* Make routine diagnostics opt-in, reduce repeated log noise, improve tracking-reference recovery, and reorganize synchronization and patch code.
 

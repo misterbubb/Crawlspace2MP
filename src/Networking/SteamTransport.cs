@@ -15,11 +15,19 @@ namespace Crawlspace2MP
         public bool IsHost { get; private set; }
         public bool IsJoining { get; private set; }  // True while join is in progress
         public bool IsConnected => _connectedPeers.Count > 0;
+        public bool IsPeerHost(int peerId)
+        {
+            return IsInLobby &&
+                   _peerIdToSteamId.TryGetValue(peerId, out var steamId) &&
+                   steamId == CurrentLobby.Owner.Id;
+        }
         public int ConnectedPeerCount => _connectedPeers.Count;
         public bool IsLobbyLocked { get; private set; }  // True during gameplay (no joins allowed)
         
         public Lobby CurrentLobby { get; private set; }
         public bool IsInLobby => CurrentLobby.Id.Value != 0;
+        public ulong LocalSteamId => SteamClient.SteamId.Value;
+        public ulong GetPeerSteamId(int peerId) => _peerIdToSteamId.TryGetValue(peerId, out var steamId) ? steamId.Value : 0UL;
         
         // Ping tracking
         public int Ping { get; private set; }  // Estimated ping in ms
@@ -101,7 +109,7 @@ namespace Crawlspace2MP
                     // Game hasn't initialized Steam, or we need to do it ourselves
                     // Try to find the game's App ID from steam_appid.txt or use a fallback
                     uint appId = GetSteamAppId();
-                    Plugin.Log.LogInfo($"Initializing Steam with App ID: {appId}");
+                    Plugin.LogDebug($"Initializing Steam with App ID: {appId}");
                     
                     try
                     {
@@ -110,7 +118,7 @@ namespace Crawlspace2MP
                     catch (Exception initEx)
                     {
                         Plugin.Log.LogError($"SteamClient.Init failed: {initEx.Message}");
-                        Plugin.Log.LogInfo("Make sure Steam is running and you own the game!");
+                        Plugin.LogDebug("Make sure Steam is running and you own the game!");
                         return false;
                     }
                 }
@@ -142,7 +150,7 @@ namespace Crawlspace2MP
             catch (Exception ex)
             {
                 Plugin.Log.LogError($"Failed to initialize Steam: {ex.Message}");
-                Plugin.Log.LogError("Ensure steam_api64.dll is in the game folder and Steam is running");
+                Plugin.Log.LogError("Steam initialization failed. Check the exception above and confirm Steam is running.");
                 return false;
             }
         }
@@ -167,7 +175,7 @@ namespace Crawlspace2MP
                     string content = System.IO.File.ReadAllText(appIdPath).Trim();
                     if (uint.TryParse(content, out uint id))
                     {
-                        Plugin.Log.LogInfo($"Found steam_appid.txt with ID: {id}");
+                        Plugin.LogDebug($"Found steam_appid.txt with ID: {id}");
                         return id;
                     }
                 }
@@ -178,7 +186,7 @@ namespace Crawlspace2MP
             try
             {
                 System.IO.File.WriteAllText(appIdPath, CRAWLSPACE2_APP_ID.ToString());
-                Plugin.Log.LogInfo($"Created steam_appid.txt with App ID: {CRAWLSPACE2_APP_ID}");
+                Plugin.LogDebug($"Created steam_appid.txt with App ID: {CRAWLSPACE2_APP_ID}");
             }
             catch (Exception ex)
             {
@@ -188,13 +196,13 @@ namespace Crawlspace2MP
             return CRAWLSPACE2_APP_ID;
         }
 
-        public void StartHost(int port = 0)
+        public void StartHost(int port = 0, int maxPlayers = 4, bool friendsOnly = true)
         {
             if (!Initialize()) return;
             
             IsHost = true;
             IsRunning = true;
-            CreateLobbyAsync();
+            CreateLobbyAsync(Math.Min(10, Math.Max(2, maxPlayers)), friendsOnly);
         }
         
         public void Connect(string address, int port)
@@ -366,7 +374,7 @@ namespace Crawlspace2MP
         
         #region Lobby Management
         
-        private async void CreateLobbyAsync(int maxPlayers = 10)
+        private async void CreateLobbyAsync(int maxPlayers, bool friendsOnly)
         {
             try
             {
@@ -378,7 +386,8 @@ namespace Crawlspace2MP
                     CurrentLobby.SetData("game", "Crawlspace2MP");
                     CurrentLobby.SetData("version", PluginInfo.PLUGIN_VERSION);
                     
-                    CurrentLobby.SetPublic();
+                    if (friendsOnly) CurrentLobby.SetFriendsOnly();
+                    else CurrentLobby.SetPrivate();
                     CurrentLobby.SetJoinable(true);
                     CurrentLobby.SetGameServer(SteamClient.SteamId);
                     
@@ -407,16 +416,16 @@ namespace Crawlspace2MP
             
             try
             {
-                Plugin.Log.LogInfo($"Joining lobby {lobbyId}...");
+                Plugin.LogDebug($"Joining lobby {lobbyId}...");
                 
                 // Create a Lobby struct from the ID and use Join() for better error handling
                 // Lobby.Join() returns RoomEnter enum with specific error codes
                 var lobby = new Lobby(lobbyId);
                 
                 // First, try to refresh lobby data to verify it exists
-                Plugin.Log.LogInfo($"Refreshing lobby data for {lobbyId}...");
+                Plugin.LogDebug($"Refreshing lobby data for {lobbyId}...");
                 bool refreshed = lobby.Refresh();
-                Plugin.Log.LogInfo($"Lobby refresh result: {refreshed}");
+                Plugin.LogDebug($"Lobby refresh result: {refreshed}");
                 
                 // Small delay to let refresh complete
                 await System.Threading.Tasks.Task.Delay(500);
@@ -439,13 +448,13 @@ namespace Crawlspace2MP
                 }
                 
                 var result = await joinTask;
-                Plugin.Log.LogInfo($"Lobby.Join() result: {result}");
+                Plugin.LogDebug($"Lobby.Join() result: {result}");
                 
                 if (result == RoomEnter.Success)
                 {
                     CurrentLobby = lobby;
                     IsJoining = false;
-                    Plugin.Log.LogInfo($"Joined lobby successfully! ID: {lobby.Id}");
+                    Plugin.LogDebug($"Joined lobby successfully! ID: {lobby.Id}");
                     
                     // The HandleLobbyEntered callback should fire and set up peers
                     // Give it a moment then check
@@ -453,14 +462,14 @@ namespace Crawlspace2MP
                     
                     if (_connectedPeers.Count == 0)
                     {
-                        Plugin.Log.LogInfo("No peers yet after join, HandleLobbyEntered should add them...");
+                        Plugin.LogDebug("No peers yet after join, HandleLobbyEntered should add them...");
                         
                         // Manually trigger peer setup if callback didn't fire
                         foreach (var member in lobby.Members)
                         {
                             if (member.Id != SteamClient.SteamId && !_connectedPeers.Contains(member.Id))
                             {
-                                Plugin.Log.LogInfo($"Manually adding peer: {member.Name} ({member.Id})");
+                                Plugin.LogDebug($"Manually adding peer: {member.Name} ({member.Id})");
                                 SteamNetworking.AcceptP2PSessionWithUser(member.Id);
                                 AcceptPeer(member.Id);
                             }
@@ -588,6 +597,12 @@ namespace Crawlspace2MP
                     packetsReceived++;
                     var steamId = packet.Value.SteamId;
                     var data = packet.Value.Data;
+
+                    if (data == null || data.Length == 0 || data.Length > 128 * 1024)
+                    {
+                        Plugin.Log.LogWarning($"Dropping invalid P2P packet from {steamId} (size={data?.Length ?? 0})");
+                        continue;
+                    }
                     
                     // Log first few packets for debugging
                     if (packetsReceived <= 3)
@@ -601,8 +616,7 @@ namespace Crawlspace2MP
                         AcceptPeer(steamId);
                     }
                     
-                    // Check for transport-level packets first
-                    if (data.Length > 0)
+                    try
                     {
                         byte packetType = data[0];
                         
@@ -627,12 +641,11 @@ namespace Crawlspace2MP
                                     HandleVersionMismatch(steamId, reader.GetString());
                                     break;
                                 case TRANSPORT_HOST_MIGRATION:
-                                    HandleHostMigration(steamId);
+                                    HandleHostMigration();
                                     break;
                             }
                             continue;  // Don't pass to game layer
                         }
-                    }
                     
                     // Pass to game layer
                     if (_steamIdToPeerId.TryGetValue(steamId, out int peerId))
@@ -640,19 +653,23 @@ namespace Crawlspace2MP
                         var reader = new PacketReader(data);
                         OnDataReceived?.Invoke(peerId, reader);
                     }
+                    }
+                    catch (Exception ex)
+                    {
+                        Plugin.Log.LogWarning($"Dropped malformed P2P packet from {steamId}: {ex.Message}");
+                    }
                 }
             }
         }
         
-        private void HandleHostMigration(SteamId newHostId)
+        private void HandleHostMigration()
         {
-            if (newHostId == SteamClient.SteamId)
+            // Lobby ownership is the source of truth; the migration packet only nudges peers to refresh.
+            bool becameHost = IsInLobby && CurrentLobby.Owner.Id == SteamClient.SteamId && !IsHost;
+            IsHost = IsInLobby && CurrentLobby.Owner.Id == SteamClient.SteamId;
+            if (becameHost)
             {
-                IsHost = true;
                 OnBecameHost?.Invoke();
-            }
-            else
-            {
             }
         }
         
@@ -735,7 +752,7 @@ namespace Crawlspace2MP
         private void HandleLobbyEntered(Lobby lobby)
         {
             Plugin.Log.LogInfo($"Entered lobby: {lobby.Id}, Owner: {lobby.Owner.Name} ({lobby.Owner.Id})");
-            Plugin.Log.LogInfo($"We are: {SteamClient.Name} ({SteamClient.SteamId}), IsHost={IsHost}");
+            Plugin.LogDebug($"We are: {SteamClient.Name} ({SteamClient.SteamId}), IsHost={IsHost}");
             CurrentLobby = lobby;
             
             // Count and log all members
@@ -743,16 +760,16 @@ namespace Crawlspace2MP
             foreach (var member in lobby.Members)
             {
                 memberCount++;
-                Plugin.Log.LogInfo($"  Lobby member {memberCount}: {member.Name} ({member.Id})");
+                Plugin.LogDebug($"  Lobby member {memberCount}: {member.Name} ({member.Id})");
             }
-            Plugin.Log.LogInfo($"Total lobby members: {memberCount}");
+            Plugin.LogDebug($"Total lobby members: {memberCount}");
             
             // Add existing members and initiate P2P connections
             foreach (var member in lobby.Members)
             {
                 if (member.Id != SteamClient.SteamId && !_connectedPeers.Contains(member.Id))
                 {
-                    Plugin.Log.LogInfo($"Adding peer for existing lobby member: {member.Name} ({member.Id})");
+                    Plugin.LogDebug($"Adding peer for existing lobby member: {member.Name} ({member.Id})");
                     
                     // Pre-accept P2P session before sending any data
                     SteamNetworking.AcceptP2PSessionWithUser(member.Id);
@@ -761,7 +778,7 @@ namespace Crawlspace2MP
                 }
             }
             
-            Plugin.Log.LogInfo($"After HandleLobbyEntered: connectedPeers={_connectedPeers.Count}, IsConnected={IsConnected}");
+            Plugin.LogDebug($"After HandleLobbyEntered: connectedPeers={_connectedPeers.Count}, IsConnected={IsConnected}");
             
             UpdateRichPresence();
             OnLobbyJoined?.Invoke(lobby);
@@ -817,7 +834,7 @@ namespace Crawlspace2MP
             // Re-check lobby owner
             if (CurrentLobby.Owner.Id == SteamClient.SteamId && !IsHost)
             {
-                Plugin.Log.LogInfo("Host migration: We are now the lobby owner!");
+                Plugin.LogDebug("Host migration: We are now the lobby owner!");
                 IsHost = true;
                 
                 // Notify other peers
@@ -831,7 +848,7 @@ namespace Crawlspace2MP
         
         private void HandleGameLobbyJoinRequested(Lobby lobby, SteamId friendId)
         {
-            Plugin.Log.LogInfo($"=== STEAM JOIN REQUESTED === lobby={lobby.Id}, friend={friendId}");
+            Plugin.LogDebug($"=== STEAM JOIN REQUESTED === lobby={lobby.Id}, friend={friendId}");
             
             if (lobby.Id.Value == 0)
             {
@@ -851,14 +868,14 @@ namespace Crawlspace2MP
             IsHost = false;
             IsJoining = true;
             
-            Plugin.Log.LogInfo($"Joining lobby {lobby.Id} via Steam overlay...");
+            Plugin.LogDebug($"Joining lobby {lobby.Id} via Steam overlay...");
             JoinLobbyAsync(lobby.Id);
         }
         
         private void HandleRichPresenceJoinRequested(Friend friend, string connectString)
         {
             // Player clicked "Join Game" from friend list using rich presence connect string
-            Plugin.Log.LogInfo($"Rich presence join requested from {friend.Name}: {connectString}");
+            Plugin.LogDebug($"Rich presence join requested from {friend.Name}: {connectString}");
             
             // Parse the connect string - format: +connect_lobby <lobby_id>
             if (string.IsNullOrEmpty(connectString))
@@ -885,7 +902,7 @@ namespace Crawlspace2MP
                     IsHost = false;
                     IsJoining = true;
                     
-                    Plugin.Log.LogInfo($"Joining lobby {lobbyId} via rich presence...");
+                    Plugin.LogDebug($"Joining lobby {lobbyId} via rich presence...");
                     JoinLobbyAsync(lobbyId);
                 }
                 else
@@ -902,7 +919,7 @@ namespace Crawlspace2MP
         private void CheckCommandLineJoin()
         {
             string[] args = Environment.GetCommandLineArgs();
-            Plugin.Log.LogInfo($"Command line args: {string.Join(" ", args)}");
+            Plugin.LogDebug($"Command line args: {string.Join(" ", args)}");
             
             for (int i = 0; i < args.Length; i++)
             {
@@ -910,7 +927,7 @@ namespace Crawlspace2MP
                 {
                     if (ulong.TryParse(args[i + 1], out ulong lobbyId))
                     {
-                        Plugin.Log.LogInfo($"Found lobby ID in command line: {lobbyId}");
+                        Plugin.LogDebug($"Found lobby ID in command line: {lobbyId}");
                         _pendingJoinLobbyId = lobbyId;
                     }
                 }
@@ -926,7 +943,7 @@ namespace Crawlspace2MP
                 ulong lobbyId = _pendingJoinLobbyId;
                 _pendingJoinLobbyId = 0;
                 
-                Plugin.Log.LogInfo($"Processing pending join for lobby {lobbyId}");
+                Plugin.LogDebug($"Processing pending join for lobby {lobbyId}");
                 IsRunning = true;
                 IsHost = false;
                 IsJoining = true;
@@ -947,8 +964,13 @@ namespace Crawlspace2MP
         /// </summary>
         public void BecomeHost()
         {
-            IsHost = true;
-            Plugin.Log.LogInfo("BecomeHost called - we are now the host");
+            bool becameHost = IsInLobby && CurrentLobby.Owner.Id == SteamClient.SteamId && !IsHost;
+            IsHost = IsInLobby && CurrentLobby.Owner.Id == SteamClient.SteamId;
+            if (becameHost)
+            {
+                Plugin.LogDebug("BecomeHost confirmed by Steam lobby ownership");
+                OnBecameHost?.Invoke();
+            }
         }
         
         /// <summary>
@@ -964,7 +986,7 @@ namespace Crawlspace2MP
             
             // Open Steam overlay with invite dialog
             SteamFriends.OpenGameInviteOverlay(CurrentLobby.Id);
-            Plugin.Log.LogInfo("Opened Steam invite overlay");
+            Plugin.LogDebug("Opened Steam invite overlay");
         }
         
         /// <summary>
@@ -1018,7 +1040,7 @@ namespace Crawlspace2MP
                     // Format: +connect_lobby <lobby_id> - Steam will pass this to HandleGameLobbyJoinRequested
                     SteamFriends.SetRichPresence("connect", $"+connect_lobby {CurrentLobby.Id}");
                     
-                    Plugin.Log.LogInfo($"Rich presence: {status} Co-op ({playerCount}P), connect=+connect_lobby {CurrentLobby.Id}");
+                    Plugin.LogDebug($"Rich presence: {status} Co-op ({playerCount}P), connect=+connect_lobby {CurrentLobby.Id}");
                 }
                 else
                 {
@@ -1074,7 +1096,7 @@ namespace Crawlspace2MP
             }
             
             bool result = CurrentLobby.InviteFriend(friendId);
-            Plugin.Log.LogInfo($"Invited {friendId} to lobby: {(result ? "success" : "failed")}");
+            Plugin.LogDebug($"Invited {friendId} to lobby: {(result ? "success" : "failed")}");
             return result;
         }
         
@@ -1215,7 +1237,7 @@ namespace Crawlspace2MP
                 return;
             }
             
-            Plugin.Log.LogInfo($"Joining friend's lobby: {lobbyId}");
+            Plugin.LogDebug($"Joining friend's lobby: {lobbyId}");
             JoinLobby(lobbyId);
         }
         

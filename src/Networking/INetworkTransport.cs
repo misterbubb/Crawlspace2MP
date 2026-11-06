@@ -18,6 +18,7 @@ namespace Crawlspace2MP
         bool IsLobbyLocked { get; }
         int ConnectedPeerCount { get; }
         int Ping { get; }
+        bool IsPeerHost(int peerId);
 
         // --- Core events (peer ID based) ---
         event Action<int> OnPeerConnected;
@@ -42,7 +43,7 @@ namespace Crawlspace2MP
         void Update();
 
         // --- Hosting / Joining ---
-        void StartHost(int port = 0);
+        void StartHost(int port = 0, int maxPlayers = 4, bool friendsOnly = true);
         void Connect(string address, int port);
         void Disconnect();
         void LockLobby();
@@ -170,7 +171,7 @@ namespace Crawlspace2MP
         
         public PacketReader(byte[] data)
         {
-            _buffer = data;
+            _buffer = data ?? throw new ArgumentNullException(nameof(data));
             _position = 0;
             _length = data.Length;
         }
@@ -179,6 +180,7 @@ namespace Crawlspace2MP
         
         public byte GetByte()
         {
+            EnsureAvailable(1);
             return _buffer[_position++];
         }
         
@@ -189,6 +191,7 @@ namespace Crawlspace2MP
         
         public int GetInt()
         {
+            EnsureAvailable(4);
             int value = _buffer[_position] |
                        (_buffer[_position + 1] << 8) |
                        (_buffer[_position + 2] << 16) |
@@ -199,6 +202,7 @@ namespace Crawlspace2MP
         
         public long GetLong()
         {
+            EnsureAvailable(8);
             long value = BitConverter.ToInt64(_buffer, _position);
             _position += 8;
             return value;
@@ -206,6 +210,7 @@ namespace Crawlspace2MP
         
         public float GetFloat()
         {
+            EnsureAvailable(4);
             float value = BitConverter.ToSingle(_buffer, _position);
             _position += 4;
             return value;
@@ -213,6 +218,7 @@ namespace Crawlspace2MP
         
         public double GetDouble()
         {
+            EnsureAvailable(8);
             double value = BitConverter.ToDouble(_buffer, _position);
             _position += 8;
             return value;
@@ -221,10 +227,28 @@ namespace Crawlspace2MP
         public string GetString()
         {
             int length = GetInt();
+            if (length < 0 || length > AvailableBytes)
+                throw new InvalidOperationException($"Invalid packet string length {length} (remaining {AvailableBytes})");
             if (length == 0) return string.Empty;
             string value = System.Text.Encoding.UTF8.GetString(_buffer, _position, length);
             _position += length;
             return value;
+        }
+
+        public byte[] GetBytes(int length)
+        {
+            if (length < 0 || length > AvailableBytes)
+                throw new InvalidOperationException($"Invalid packet byte length {length} (remaining {AvailableBytes})");
+            var result = new byte[length];
+            Array.Copy(_buffer, _position, result, 0, length);
+            _position += length;
+            return result;
+        }
+
+        private void EnsureAvailable(int count)
+        {
+            if (count < 0 || count > AvailableBytes)
+                throw new InvalidOperationException($"Packet truncated: need {count} byte(s), have {AvailableBytes}");
         }
     }
 }

@@ -4,9 +4,9 @@
     <TargetFramework>net472</TargetFramework>
     <AssemblyName>Crawlspace2MP</AssemblyName>
     <LangVersion>latest</LangVersion>
+    <GamePluginsDir Condition="'$(GamePluginsDir)' == ''">D:\SteamLibrary\steamapps\common\Crawlspace 2\BepInEx\plugins</GamePluginsDir>
+    <GamePluginDir Condition="'$(GamePluginDir)' == ''">$(GamePluginsDir)\Crawlspace2MP</GamePluginDir>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- Game install path for deployment -->
-    <GamePath>D:\SteamLibrary\steamapps\common\Crawlspace 2</GamePath>
     <!-- EOS SDK platform define -->
     <DefineConstants>$(DefineConstants);EOS_PLATFORM_WINDOWS_64</DefineConstants>
   </PropertyGroup>
@@ -36,45 +36,41 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
 
-  <!-- Copy to Thunderstore package folder -->
-  <Target Name="CopyToThunderstore" AfterTargets="Build">
+  <!-- Stage package files without writing into the live game installation. -->
+  <Target Name="StageThunderstore" AfterTargets="Build">
+    <MakeDir Directories="Thunderstore\BepInEx\plugins\Crawlspace2MP" />
     <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
           DestinationFolder="Thunderstore\BepInEx\plugins\Crawlspace2MP\"
-          SkipUnchangedFiles="false" />
+          SkipUnchangedFiles="false"
+          Condition="Exists('$(OutputPath)$(AssemblyName).dll')" />
+    <Copy SourceFiles="$(OutputPath)Facepunch.Steamworks.Win64.dll"
+          DestinationFolder="Thunderstore\BepInEx\plugins\Crawlspace2MP\"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(OutputPath)Facepunch.Steamworks.Win64.dll')" />
     <Copy SourceFiles="mpassets"
           DestinationFolder="Thunderstore\BepInEx\plugins\Crawlspace2MP\"
-          SkipUnchangedFiles="true" />
-    <Message Text="Copied mod DLL to Thunderstore folder" Importance="high" />
+          SkipUnchangedFiles="true"
+          Condition="Exists('mpassets')" />
+    <Message Text="Staged mod files under Thunderstore\BepInEx" Importance="high" />
   </Target>
 
-  <!-- Copy steam_api64.dll to game folder on build -->
-  <Target Name="CopySteamApi" AfterTargets="Build">
-    <Copy SourceFiles="$(NuGetPackageRoot)facepunch.steamworks\2.3.3\content\steam_api64.dll"
-          DestinationFolder="$(GamePath)"
-          SkipUnchangedFiles="true"
-          Condition="Exists('$(GamePath)')" />
-    <!-- Create steam_appid.txt if it doesn't exist -->
-    <WriteLinesToFile File="$(GamePath)\steam_appid.txt"
-                      Lines="2258670"
-                      Overwrite="true"
-                      Condition="Exists('$(GamePath)') And !Exists('$(GamePath)\steam_appid.txt')" />
-    <!-- Copy mod DLL to plugins folder -->
-    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
-          DestinationFolder="$(GamePath)\BepInEx\plugins\Crawlspace2MP"
-          SkipUnchangedFiles="false"
-          Condition="Exists('$(GamePath)\BepInEx\plugins')" />
-    <!-- Copy Facepunch.Steamworks to plugins folder -->
-    <Copy SourceFiles="$(OutputPath)Facepunch.Steamworks.Win64.dll"
-          DestinationFolder="$(GamePath)\BepInEx\plugins\Crawlspace2MP"
-          SkipUnchangedFiles="true"
-          Condition="Exists('$(GamePath)\BepInEx\plugins')" />
-    <!-- Copy mpassets to plugins folder -->
-    <Copy SourceFiles="mpassets"
-          DestinationFolder="$(GamePath)\BepInEx\plugins\Crawlspace2MP"
-          SkipUnchangedFiles="true"
-          Condition="Exists('$(GamePath)\BepInEx\plugins')" />
-    <Message Text="Deployed mod to game folder" Importance="high" 
-             Condition="Exists('$(GamePath)')" />
+  <!-- Keep the user's local game install current after every successful build. -->
+  <Target Name="InstallToLocalGame" AfterTargets="Build" Condition="Exists('$(GamePluginsDir)')">
+    <MakeDir Directories="$(GamePluginDir)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GamePluginDir)" SkipUnchangedFiles="false" />
+    <Copy SourceFiles="$(OutputPath)Facepunch.Steamworks.Win64.dll" DestinationFolder="$(GamePluginDir)"
+          SkipUnchangedFiles="true" Condition="Exists('$(OutputPath)Facepunch.Steamworks.Win64.dll')" />
+    <ItemGroup>
+      <LocalMPAsset Include="mpassets\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(LocalMPAsset)"
+          DestinationFiles="@(LocalMPAsset->'$(GamePluginDir)\mpassets\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" Condition="'@(LocalMPAsset)' != ''" />
+    <Message Text="Installed $(AssemblyName).dll to $(GamePluginDir)" Importance="high" />
+  </Target>
+
+  <Target Name="ReportMissingLocalGameInstall" AfterTargets="Build" Condition="!Exists('$(GamePluginsDir)')">
+    <Message Text="Local game plugin folder not found; skipped install to $(GamePluginDir)" Importance="high" />
   </Target>
 
   <ItemGroup>
@@ -171,6 +167,21 @@
     <!-- UI Module for Canvas -->
     <Reference Include="UnityEngine.UIModule">
       <HintPath>lib\UnityEngine.UIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
+    <Reference Include="Unity.TextMeshPro">
+      <HintPath>lib\Unity.TextMeshPro.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
+    <Reference Include="UnityEngine.TextCoreFontEngineModule">
+      <HintPath>lib\UnityEngine.TextCoreFontEngineModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
+    <Reference Include="UnityEngine.TextCoreTextEngineModule">
+      <HintPath>lib\UnityEngine.TextCoreTextEngineModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     

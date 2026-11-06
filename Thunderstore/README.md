@@ -24,6 +24,10 @@ Online co-op for Crawlspace 2. Play through the game with friends using Steam ne
 
 All players need the same mod version.
 
+## Custom game modes
+
+Crawlspace2MP exposes a game mode API for BepInEx add-ons. Modes register in code and the host selects them from the session rules panel. Each player needs a compatible mode add-on installed. See the **Custom game modes** section in the project README for requirements, callbacks, and a code example.
+
 ## Voice Chat
 
 Steam Voice with proximity-based 3D audio. Toggle from the multiplayer panel.

@@ -244,13 +244,8 @@ namespace Crawlspace2MP
             if (!_isReceiving) return;
             
             int length = reader.GetInt();
-            if (length <= 0 || length > 1024 * 100) return; // Max 100KB
-            
-            byte[] jpegData = new byte[length];
-            for (int i = 0; i < length; i++)
-            {
-                jpegData[i] = reader.GetByte();
-            }
+            if (length <= 0 || length > 1024 * 100 || length > reader.AvailableBytes) return; // Max 100KB
+            byte[] jpegData = reader.GetBytes(length);
             
             // Decode JPEG - LoadImage auto-resizes the texture
             _receiveTex.LoadImage(jpegData);
