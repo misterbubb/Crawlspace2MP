@@ -55,11 +55,34 @@ jobs:
           if (-not [string]::IsNullOrWhiteSpace($env:ARCHIVE_TOKEN)) { $headers.Authorization = "Bearer $env:ARCHIVE_TOKEN" }
           $archiveUrl = $env:ARCHIVE_URL
           $archiveUri = [Uri]$archiveUrl
-          if (($archiveUri.Host -eq '1drv.ms' -or $archiveUri.Host -match '(^|\.)onedrive\.live\.com$') -and $archiveUri.Query -notmatch '(^|[?&])download=1(&|$)') {
-            $separator = if ($archiveUri.Query) { '&' } else { '?' }
-            $archiveUrl = "$archiveUrl${separator}download=1"
+          $downloadCandidates = @()
+          $isOneDriveLink = $archiveUri.Host -eq '1drv.ms' -or $archiveUri.Host -match '(^|\.)onedrive\.live\.com$'
+          if ($isOneDriveLink) {
+            # The regular share page can return a Microsoft edge-block page to hosted runners.
+            # Try OneDrive's share-content endpoint first, then its browser download link.
+            $shareToken = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($archiveUrl)).TrimEnd('=').Replace('/', '_').Replace('+', '-')
+            $downloadCandidates += @{ Label = 'OneDrive share-content endpoint'; Url = "https://api.onedrive.com/v1.0/shares/u!$shareToken/root/content" }
+            $downloadUri = [UriBuilder]$archiveUri
+            $query = $downloadUri.Query.TrimStart('?')
+            if ($query -notmatch '(^|&)download=1(&|$)') { $query = if ($query) { "$query&download=1" } else { 'download=1' } }
+            $downloadUri.Query = $query
+            $downloadCandidates += @{ Label = 'OneDrive direct-download link'; Url = $downloadUri.Uri.AbsoluteUri }
+          } else {
+            $downloadCandidates += @{ Label = 'configured archive URL'; Url = $archiveUrl }
           }
-          Invoke-WebRequest -Uri $archiveUrl -Headers $headers -OutFile references.zip
+          $downloaded = $false
+          $failedMethods = @()
+          foreach ($candidate in $downloadCandidates) {
+            try {
+              Invoke-WebRequest -Uri $candidate.Url -Headers $headers -OutFile references.zip -ErrorAction Stop
+              if ((Test-Path references.zip -PathType Leaf) -and (Get-Item references.zip).Length -gt 0) { $downloaded = $true; break }
+              $failedMethods += $candidate.Label
+            } catch {
+              Remove-Item references.zip -Force -ErrorAction SilentlyContinue
+              $failedMethods += $candidate.Label
+            }
+          }
+          if (-not $downloaded) { throw "Could not download the private reference ZIP. Failed methods: $($failedMethods -join ', '). Microsoft may be blocking hosted-runner downloads; use a private GitHub reference store if the OneDrive share endpoint is unavailable." }
           try { Expand-Archive -LiteralPath references.zip -DestinationPath lib -Force -ErrorAction Stop }
           catch { throw 'The configured archive link did not return a ZIP. Check that the OneDrive link allows anyone with the link to view and download.' }
           Remove-Item references.zip
