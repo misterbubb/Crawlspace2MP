@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Set these paths on your machine. This file is ignored by Git. -->
+    <GamePluginsDir></GamePluginsDir>
+    <GameInstallDir></GameInstallDir>
+  </PropertyGroup>
+</Project>

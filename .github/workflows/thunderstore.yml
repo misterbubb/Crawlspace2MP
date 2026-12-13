@@ -1,0 +1,66 @@
+name: Publish to Thunderstore
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing validated GitHub release tag, such as v2.0.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: thunderstore-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    environment: thunderstore-release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Validate release and download package
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          THUNDERSTORE_NAMESPACE: ${{ vars.THUNDERSTORE_NAMESPACE }}
+          TCLI_AUTH_TOKEN: ${{ secrets.TCLI_AUTH_TOKEN }}
+        run: |
+          $tag = $env:RELEASE_TAG
+          if ($tag -notmatch '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$') { throw "Invalid release tag: $tag" }
+          $version = $tag.Substring(1)
+          $manifest = Get-Content Thunderstore/manifest.json -Raw | ConvertFrom-Json
+          if ($manifest.version_number -ne $version) { throw "Tag version $version does not match manifest $($manifest.version_number)" }
+          $plugin = Select-String -Path 'src/Patches/Plugin.cs' -Pattern 'PLUGIN_VERSION = "([^"]+)"'
+          $pluginVersion = [regex]::Match($plugin.Line, '"([^"]+)"').Groups[1].Value
+          if ($pluginVersion -ne $version) { throw "Tag version $version does not match plugin $pluginVersion" }
+          $changelogVersions = Get-Content Thunderstore/CHANGELOG.md | ForEach-Object { if ($_ -match '^## \[(.+)\]$') { $matches[1] } }
+          if ($version -notin $changelogVersions) { throw "Thunderstore/CHANGELOG.md has no entry for $version" }
+          if ([string]::IsNullOrWhiteSpace($env:THUNDERSTORE_NAMESPACE)) { throw 'Set the thunderstore-release environment variable THUNDERSTORE_NAMESPACE.' }
+          if ([string]::IsNullOrWhiteSpace($env:TCLI_AUTH_TOKEN)) { throw 'Set the thunderstore-release environment secret TCLI_AUTH_TOKEN.' }
+          $releaseTag = gh release view $tag --json tagName --jq .tagName
+          if ($LASTEXITCODE -ne 0 -or $releaseTag.Trim() -ne $tag) { throw "No GitHub release exists for exact tag $tag." }
+          gh release download $tag --pattern "Crawlspace2MP-$tag.zip" --dir .
+          if (-not (Test-Path "Crawlspace2MP-$tag.zip")) { throw "Validated release package Crawlspace2MP-$tag.zip is missing." }
+      - name: Install official Thunderstore CLI
+        run: dotnet tool install tcli --version 0.2.4 --tool-path artifacts/tools
+      - name: Publish validated release package
+        shell: pwsh
+        env:
+          TCLI_AUTH_TOKEN: ${{ secrets.TCLI_AUTH_TOKEN }}
+          THUNDERSTORE_NAMESPACE: ${{ vars.THUNDERSTORE_NAMESPACE }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          $tag = $env:RELEASE_TAG
+          $version = $tag.Substring(1)
+          .\artifacts\tools\tcli.exe publish --file "Crawlspace2MP-$tag.zip" --package-namespace $env:THUNDERSTORE_NAMESPACE --package-version $version --config-path Thunderstore/thunderstore.toml

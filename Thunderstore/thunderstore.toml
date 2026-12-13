@@ -1,0 +1,33 @@
+[config]
+schemaVersion = "0.0.1"
+
+[package]
+namespace = "Bub"
+name = "Crawlspace2MP"
+versionNumber = "2.0.0"
+description = "Online multiplayer support for Crawlspace 2."
+websiteUrl = "https://github.com/misterbubb/Crawlspace2MP"
+
+[build]
+icon = "./icon.png"
+readme = "./README.md"
+outdir = "./build"
+
+[[build.copy]]
+source = "./BepInEx"
+target = "BepInEx"
+
+[[build.copy]]
+source = "./CHANGELOG.md"
+target = "CHANGELOG.md"
+
+[[build.copy]]
+source = "../LICENSE"
+target = "LICENSE"
+
+[publish]
+repository = "https://thunderstore.io"
+communities = ["crawlspace-2"]
+
+[publish.categories]
+crawlspace-2 = ["mods"]

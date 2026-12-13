@@ -5,7 +5,7 @@ namespace Crawlspace2MP
 {
     /// <summary>
     /// Platform-agnostic network transport interface.
-    /// Implemented by SteamTransport (PC) and EOSTransport (Quest/crossplay).
+    /// Implemented by SteamTransport.
     /// </summary>
     public interface INetworkTransport
     {

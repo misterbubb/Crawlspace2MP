@@ -1,39 +1,19 @@
 # Crawlspace 2 Multiplayer
 
-Online co-op for Crawlspace 2. Play through the game with friends using Steam networking. Supports up to 10 players.
+Online co-op for Crawlspace 2 with support for up to 10 players. Requires BepInEx 5 and Steam. Every player in a lobby must use the same mod version. Quest standalone is not currently supported.
+
+## Installation
+
+Install with Thunderstore Mod Manager or r2modman. For a manual install, extract the package into the game's directory and keep the included `BepInEx` folders in place. Complete Night 0 solo before hosting or joining a lobby.
+
+The package includes the multiplayer plugin, preloader patcher, Facepunch Steamworks runtime, and the Steam API runtime required by the patcher when the game installation does not provide it.
 
 ## Features
 
-- World-space VR multiplayer panel (host, join, invite, lobby codes)
-- Proximity voice chat (Steam Voice)
-- Real-time player sync (head, hands, body)
-- Puzzle sync with per-player batteries
-- Monster sync (Henry, Harold, Clown, Paintings)
-- Ghost spectator mode on death
-- Minimap indicators for all players
-- Night progression saves for everyone
-- Host migration on disconnect
+- Steam lobbies, friend invites, join codes, and a VR lobby interface
+- Player, puzzle, battery, entity, and night progression synchronization
+- Proximity voice chat and ghost spectating
+- Session options for team exit charging, individual Henrys, Gauntlet, and ghost voice
+- Public API for third-party multiplayer game modes
 
-## How to Play
-
-1. Install BepInEx 5
-2. Drop mod files into the correct folders
-3. Launch through Steam
-4. Complete Night 0 (tutorial) solo first
-5. Host a game or join a friend from the VR panel
-
-All players need the same mod version.
-
-## Custom game modes
-
-Crawlspace2MP exposes a game mode API for BepInEx add-ons. Modes register in code and the host selects them from the session rules panel. Each player needs a compatible mode add-on installed. See the **Custom game modes** section in the project README for requirements, callbacks, and a code example.
-
-## Voice Chat
-
-Steam Voice with proximity-based 3D audio. Toggle from the multiplayer panel.
-
-## Bug Reports
-
-Enable VerboseLogging in `BepInEx/config/com.crawlspace2.multiplayer.cfg`, reproduce the issue, and share `BepInEx/LogOutput.log`.
-
-Discord: https://discord.com/invite/BDZ6NjegeR
+For configuration and bug reports, see the [project README](https://github.com/misterbubb/Crawlspace2MP#configuration-and-bug-reports).

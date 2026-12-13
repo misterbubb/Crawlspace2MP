@@ -4,8 +4,10 @@
     <TargetFramework>net472</TargetFramework>
     <AssemblyName>Crawlspace2MP.Preload</AssemblyName>
     <LangVersion>latest</LangVersion>
-    <GameInstallDir Condition="'$(GameInstallDir)' == ''">D:\SteamLibrary\steamapps\common\Crawlspace 2</GameInstallDir>
+    <GameInstallDir Condition="'$(GameInstallDir)' == ''"></GameInstallDir>
   </PropertyGroup>
+
+  <Import Project="..\..\Directory.Build.user.props" Condition="Exists('..\..\Directory.Build.user.props')" />
 
   <ItemGroup>
     <PackageReference Include="Mono.Cecil" Version="0.11.5" />
@@ -19,12 +21,12 @@
     <Copy SourceFiles="$(GameInstallDir)\steam_api64.dll"
           DestinationFolder="..\..\Thunderstore\BepInEx\patchers\Crawlspace2MP\"
           SkipUnchangedFiles="true"
-          Condition="Exists('$(GameInstallDir)\steam_api64.dll')" />
+          Condition="'$(GameInstallDir)' != '' and Exists('$(GameInstallDir)\steam_api64.dll')" />
     <Message Text="Copied patcher and Steamworks runtime to Thunderstore folder"
              Importance="high"
-             Condition="Exists('$(GameInstallDir)\steam_api64.dll')" />
+             Condition="'$(GameInstallDir)' != '' and Exists('$(GameInstallDir)\steam_api64.dll')" />
     <Warning Text="steam_api64.dll was not staged; set GameInstallDir to a Crawlspace 2 install containing the file"
-             Condition="!Exists('$(GameInstallDir)\steam_api64.dll')" />
+             Condition="'$(GameInstallDir)' != '' and !Exists('$(GameInstallDir)\steam_api64.dll')" />
   </Target>
 
 </Project>

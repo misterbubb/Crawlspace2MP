@@ -1,6 +1,6 @@
-# lib/
+# Private build references
 
-Build dependencies go here. These are not included in the repo — copy them from your game installation.
+The DLL references in this folder are ignored by Git and are not included in this repository. Copy them from your own game and BepInEx installation.
 
 ## From `Crawlspace 2_Data/Managed/`
 
@@ -26,6 +26,8 @@ Build dependencies go here. These are not included in the repo — copy them fro
 - `Unity.InputSystem.dll`
 - `Unity.XR.Management.dll`
 - `Unity.XR.Interaction.Toolkit.dll`
+
+For GitHub Actions, the private reference archive must contain these DLLs at its root, plus `steam_api64.dll` and the mod's `mpassets` bundle. The workflow stages all three into the package and rejects an archive missing any of them. Keep the private archive and its binary contents out of the Git repository.
 
 ## From `BepInEx/core/`
 
