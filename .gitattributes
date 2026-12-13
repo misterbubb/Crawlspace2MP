@@ -1,0 +1,13 @@
+* text=auto eol=crlf
+*.cs text diff=csharp
+*.csproj text
+*.sln text
+*.md text
+*.json text
+*.yml text
+*.yaml text
+*.toml text
+*.png binary
+*.dll binary
+*.zip binary
+*.bundle binary

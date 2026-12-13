@@ -1,8 +1,9 @@
 # Build outputs
 bin/
 obj/
-src/Preloader/bin/
-src/Preloader/obj/
+**/bin/
+**/obj/
+artifacts/
 
 # NuGet
 *.nupkg
@@ -18,6 +19,7 @@ packages/
 *.sln.docstates
 *.csproj.user
 .idea/
+Directory.Build.user.props
 
 # OS files
 .DS_Store
@@ -33,10 +35,8 @@ Assembly-CSharp/
 
 # Game DLLs (users must source these themselves — see lib/README.md)
 lib/*.dll
+lib/mpassets
 !lib/.gitkeep
-
-# EOS SDK source files (users must download from Epic Developer Portal)
-lib/EOS/
 
 # Built asset bundles
 mpassets
@@ -44,6 +44,7 @@ mpassets
 # Thunderstore built artifacts (DLLs, bundles, zips)
 Thunderstore/BepInEx/
 Thunderstore/*.zip
+Thunderstore/build/
 
 # Local testing
 local/

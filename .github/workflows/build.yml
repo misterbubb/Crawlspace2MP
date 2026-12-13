@@ -1,0 +1,150 @@
+name: Build and validate
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Synchronized artifact version, for example 2.0.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+      - name: Check release version
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
+        shell: pwsh
+        env:
+          MANUAL_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $expected = if ($env:MANUAL_VERSION -ne '') { $env:MANUAL_VERSION } else { $env:REF_NAME.TrimStart('v') }
+          if ($expected -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$') { throw "Release version is not semantic MAJOR.MINOR.PATCH: $expected" }
+          $plugin = Select-String -Path 'src/Patches/Plugin.cs' -Pattern 'PLUGIN_VERSION = "([^"]+)"'
+          $pluginVersion = [regex]::Match($plugin.Line, '"([^"]+)"').Groups[1].Value
+          $manifestVersion = (Get-Content Thunderstore/manifest.json -Raw | ConvertFrom-Json).version_number
+          if ($pluginVersion -ne $expected -or $manifestVersion -ne $expected) { throw "Release version $expected does not match plugin $pluginVersion and manifest $manifestVersion" }
+          $changelogVersions = Get-Content Thunderstore/CHANGELOG.md | ForEach-Object { if ($_ -match '^## \[(.+)\]$') { $matches[1] } }
+          if ($expected -notin $changelogVersions) { throw "Thunderstore/CHANGELOG.md has no entry for $expected" }
+      - name: Download private game references
+        shell: pwsh
+        env:
+          ARCHIVE_URL: ${{ secrets.GAME_REFERENCE_ARCHIVE_URL }}
+          ARCHIVE_TOKEN: ${{ secrets.GAME_REFERENCE_ARCHIVE_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:ARCHIVE_URL)) { throw 'Configure repository secret GAME_REFERENCE_ARCHIVE_URL with a direct-download ZIP URL.' }
+          $headers = @{}
+          if (-not [string]::IsNullOrWhiteSpace($env:ARCHIVE_TOKEN)) { $headers.Authorization = "Bearer $env:ARCHIVE_TOKEN" }
+          $archiveUrl = $env:ARCHIVE_URL
+          $archiveUri = [Uri]$archiveUrl
+          if (($archiveUri.Host -eq '1drv.ms' -or $archiveUri.Host -match '(^|\.)onedrive\.live\.com$') -and $archiveUri.Query -notmatch '(^|[?&])download=1(&|$)') {
+            $separator = if ($archiveUri.Query) { '&' } else { '?' }
+            $archiveUrl = "$archiveUrl${separator}download=1"
+          }
+          Invoke-WebRequest -Uri $archiveUrl -Headers $headers -OutFile references.zip
+          try { Expand-Archive -LiteralPath references.zip -DestinationPath lib -Force -ErrorAction Stop }
+          catch { throw 'The configured archive link did not return a ZIP. Check that the OneDrive link allows anyone with the link to view and download.' }
+          Remove-Item references.zip
+          $steamDll = Join-Path lib 'steam_api64.dll'
+          if (-not (Test-Path $steamDll -PathType Leaf)) { throw 'Reference archive is missing steam_api64.dll at its root.' }
+          New-Item -ItemType Directory -Path Thunderstore/BepInEx/patchers/Crawlspace2MP -Force | Out-Null
+          Copy-Item $steamDll Thunderstore/BepInEx/patchers/Crawlspace2MP/steam_api64.dll -Force
+          $assetBundle = Join-Path lib 'mpassets'
+          if (-not (Test-Path $assetBundle -PathType Leaf)) { throw 'Reference archive is missing the required mpassets bundle at its root.' }
+          Copy-Item $assetBundle mpassets -Force
+          $missing = @('BepInEx.dll', '0Harmony.dll', 'Assembly-CSharp.dll') | Where-Object { -not (Test-Path (Join-Path lib $_)) }
+          if ($missing.Count -gt 0) { throw "Reference archive is missing required files: $($missing -join ', ')" }
+      - name: Build solution
+        run: dotnet build Crawlspace2MP.sln -c Release
+      - name: Check package inputs
+        shell: pwsh
+        run: |
+          $required = @('Thunderstore/manifest.json', 'Thunderstore/README.md', 'Thunderstore/icon.png', 'Thunderstore/BepInEx/plugins/Crawlspace2MP/Crawlspace2MP.dll', 'Thunderstore/BepInEx/plugins/Crawlspace2MP/Facepunch.Steamworks.Win64.dll', 'Thunderstore/BepInEx/plugins/Crawlspace2MP/mpassets', 'Thunderstore/BepInEx/patchers/Crawlspace2MP/Crawlspace2MP.Preload.dll', 'Thunderstore/BepInEx/patchers/Crawlspace2MP/steam_api64.dll')
+          $missing = $required | Where-Object { -not (Test-Path $_) }
+          if ($missing.Count -gt 0) { throw "Build did not produce required package files: $($missing -join ', ')" }
+      - name: Upload successful build files
+        uses: actions/upload-artifact@v4
+        with:
+          name: Crawlspace2MP-build-${{ github.sha }}
+          path: Thunderstore/BepInEx/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Build Thunderstore package
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
+        shell: pwsh
+        env:
+          THUNDERSTORE_NAMESPACE: ${{ vars.THUNDERSTORE_NAMESPACE }}
+          BUILD_VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:THUNDERSTORE_NAMESPACE)) { throw 'Configure repository variable THUNDERSTORE_NAMESPACE before creating a release build.' }
+          dotnet tool install tcli --version 0.2.4 --tool-path artifacts/tools
+          $version = $env:BUILD_VERSION.TrimStart('v')
+          .\artifacts\tools\tcli.exe build --config-path Thunderstore/thunderstore.toml --package-version $version --package-namespace $env:THUNDERSTORE_NAMESPACE
+          $package = Get-ChildItem Thunderstore/build -Filter "*-$version.zip" | Select-Object -First 1
+          if ($null -eq $package) { throw "TCLI did not create a package for version $version." }
+          Copy-Item $package.FullName "Crawlspace2MP-${{ inputs.version || github.ref_name }}.zip" -Force
+      - name: Upload validated build
+        if: success() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: Crawlspace2MP-${{ inputs.version || github.ref_name }}
+          path: Crawlspace2MP-${{ inputs.version || github.ref_name }}.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  github-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-latest
+    environment: github-release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Crawlspace2MP-${{ github.ref_name }}
+          path: .
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: pwsh
+        run: |
+          $tag = $env:RELEASE_TAG
+          gh release view $tag --json tagName *> $null
+          if ($LASTEXITCODE -eq 0) { throw "GitHub release $tag already exists" }
+          $version = $tag.TrimStart('v')
+          $notes = @()
+          $insideEntry = $false
+          foreach ($line in Get-Content Thunderstore/CHANGELOG.md) {
+            if ($line -match '^## \[(.+)\]') {
+              if ($insideEntry) { break }
+              $insideEntry = $matches[1] -eq $version
+            }
+            if ($insideEntry) { $notes += $line }
+          }
+          if ($notes.Count -eq 0) { throw "Thunderstore/CHANGELOG.md has no entry for $version" }
+          Set-Content -Path release-notes.md -Value $notes -Encoding utf8
+          $releaseArgs = @('release', 'create', $tag, "Crawlspace2MP-$tag.zip", '--title', "Crawlspace2MP $tag", '--notes-file', 'release-notes.md')
+          if ($tag -match '-') { $releaseArgs += '--prerelease' }
+          gh @releaseArgs

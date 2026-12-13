@@ -4,11 +4,14 @@
     <TargetFramework>net472</TargetFramework>
     <AssemblyName>Crawlspace2MP</AssemblyName>
     <LangVersion>latest</LangVersion>
-    <GamePluginsDir Condition="'$(GamePluginsDir)' == ''">D:\SteamLibrary\steamapps\common\Crawlspace 2\BepInEx\plugins</GamePluginsDir>
-    <GamePluginDir Condition="'$(GamePluginDir)' == ''">$(GamePluginsDir)\Crawlspace2MP</GamePluginDir>
+    <GamePluginsDir Condition="'$(GamePluginsDir)' == ''"></GamePluginsDir>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- EOS SDK platform define -->
-    <DefineConstants>$(DefineConstants);EOS_PLATFORM_WINDOWS_64</DefineConstants>
+  </PropertyGroup>
+
+  <Import Project="Directory.Build.user.props" Condition="Exists('Directory.Build.user.props')" />
+
+  <PropertyGroup>
+    <GamePluginDir Condition="'$(GamePluginDir)' == '' and '$(GamePluginsDir)' != ''">$(GamePluginsDir)\Crawlspace2MP</GamePluginDir>
   </PropertyGroup>
 
   <!-- Exclude folders that shouldn't be compiled -->
@@ -51,11 +54,15 @@
           DestinationFolder="Thunderstore\BepInEx\plugins\Crawlspace2MP\"
           SkipUnchangedFiles="true"
           Condition="Exists('mpassets')" />
+    <Copy SourceFiles="$(GamePluginDir)\mpassets"
+          DestinationFolder="Thunderstore\BepInEx\plugins\Crawlspace2MP\"
+          SkipUnchangedFiles="true"
+          Condition="'$(GamePluginDir)' != '' and !Exists('mpassets') and Exists('$(GamePluginDir)\mpassets')" />
     <Message Text="Staged mod files under Thunderstore\BepInEx" Importance="high" />
   </Target>
 
-  <!-- Keep the user's local game install current after every successful build. -->
-  <Target Name="InstallToLocalGame" AfterTargets="Build" Condition="Exists('$(GamePluginsDir)')">
+  <!-- Local installation is opt-in so CI and normal builds never write to a game install. -->
+  <Target Name="InstallToLocalGame" AfterTargets="Build" Condition="'$(GamePluginsDir)' != '' and Exists('$(GamePluginsDir)')">
     <MakeDir Directories="$(GamePluginDir)" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GamePluginDir)" SkipUnchangedFiles="false" />
     <Copy SourceFiles="$(OutputPath)Facepunch.Steamworks.Win64.dll" DestinationFolder="$(GamePluginDir)"
@@ -69,7 +76,7 @@
     <Message Text="Installed $(AssemblyName).dll to $(GamePluginDir)" Importance="high" />
   </Target>
 
-  <Target Name="ReportMissingLocalGameInstall" AfterTargets="Build" Condition="!Exists('$(GamePluginsDir)')">
+  <Target Name="ReportMissingLocalGameInstall" AfterTargets="Build" Condition="'$(GamePluginsDir)' != '' and !Exists('$(GamePluginsDir)')">
     <Message Text="Local game plugin folder not found; skipped install to $(GamePluginDir)" Importance="high" />
   </Target>
 

@@ -1,44 +1,52 @@
 # Crawlspace 2 Multiplayer
 
-Online co-op for Crawlspace 2. Play through the game with friends using Steam networking. Supports up to 10 players.
+Crawlspace 2 Multiplayer adds Steam-based online co-op to Crawlspace 2, with support for up to 10 players. It is a community mod and requires each player to install the same mod version.
 
 ## Features
 
-- Steam lobby system with world-space VR UI panel
-- Host, invite friends, join via friends list, or paste a lobby code
-- Real-time player sync (head, hands, body position)
-- Proximity voice chat (Steam Voice)
-- Puzzle sync with per-player batteries
-- Monster sync (Henry, Harold, Clown, Paintings)
-- Ghost spectator mode on death
-- Lobby modifiers for team exit charging, individual Henry entities, and Gauntlet
-- Public game mode API for BepInEx add-ons to register host-selected multiplayer modes
-- Gauntlet session unlocks are temporary and do not overwrite campaign saves
-- Minimap indicators for all players (distinct colors)
-- Night progression saves for all players
-- Host migration if the host disconnects
+- Steam lobbies, invites, join codes, and a VR lobby interface
+- Player, puzzle, battery, monster, and night progression synchronization
+- Proximity voice chat and ghost spectating
+- Optional team exit charging, individual Henrys, and Gauntlet rules
+- A public API for third-party multiplayer game modes
 
 ## Installation
 
-1. Install [BepInEx 5](https://thunderstore.io/c/crawlspace-2/p/BepInEx/BepInExPack/)
-2. Drop mod files into `BepInEx/plugins/Crawlspace2MP/` and `BepInEx/patchers/Crawlspace2MP/`
-3. Launch through Steam
-4. Both players must complete Night 0 (tutorial) solo before multiplayer works
+Install through Thunderstore or a compatible mod manager. For a manual install, extract the package into the game directory while preserving its `BepInEx` folder structure. The package includes the BepInEx preloader patcher and multiplayer plugin.
 
-All players need the same mod version.
+Complete Night 0 solo before joining or hosting a lobby. All players must use the same mod version. The host chooses lobby capacity and privacy in the multiplayer interface.
+
+## Compatibility
+
+- Crawlspace 2 PC version with BepInEx 5
+- Steam must be running for multiplayer and Steam Voice
+- Quest standalone is not currently supported
+
+## Configuration and bug reports
+
+The configuration file is `BepInEx/config/com.crawlspace2.multiplayer.cfg`. `VerboseLogging` is off by default. Enable it when reproducing a problem, then include `BepInEx/LogOutput.log` with your report. Open a GitHub issue or get community help in the [Crawlspace 2 Multiplayer Discord](https://discord.com/invite/BDZ6NjegeR).
+
+## Building from source
+
+The project targets .NET Framework 4.7.2 and references BepInEx, Unity, and Crawlspace 2 assemblies. Those assemblies are not distributed in this repository. Copy the files listed in [`lib/README.md`](lib/README.md) into `lib/` from your own installation, then build with the .NET SDK:
+
+```powershell
+dotnet build Crawlspace2MP.sln -c Release
+```
+
+The build stages plugin files under `Thunderstore/BepInEx`. It does not install into a game unless `GamePluginsDir` is explicitly set:
+
+```powershell
+dotnet build Crawlspace2MP.csproj -c Release -p:GamePluginsDir="D:\Games\Crawlspace 2\BepInEx\plugins"
+```
+
+GitHub Actions builds need a private ZIP of the reference assemblies. Configure the repository variable and secret described under [CI and release setup](#ci-and-release-setup). Do not commit game assemblies or credentials.
 
 ## Custom game modes
 
-Third-party BepInEx plugins can register session modes through the public API in `Crawlspace2MP.dll`. The host selects a mode from the session rules panel. Every connected player must have a matching mode ID and protocol version; incompatible modes cannot be selected, and a late joiner without the selected mode returns the lobby to Standard.
+Third-party BepInEx plugins can register host-selected modes through the public API in `Crawlspace2MP.dll`. Every connected player must install a compatible version of the mode plugin. Mode IDs must be unique. Change `ProtocolVersion` when the mode's network rules or payload format become incompatible.
 
-### Requirements
-
-- A BepInEx plugin with a dependency on `com.crawlspace2.multiplayer`.
-- Every player must install compatible versions of the game mode plugin. The host can select a custom mode only when all connected players have the same mode ID and `ProtocolVersion`.
-- Reference `Crawlspace2MP.dll` when building the add-on. Do not include another copy of it in the add-on package.
-- `ProtocolVersion` identifies the mode's network rules and message format. Change it when a new mode build cannot safely communicate with older builds. The API version is available as `GameModeAPI.ApiVersion`.
-
-### Minimal example
+Reference `Crawlspace2MP.dll` when compiling an add-on. Do not include a second copy in its package.
 
 ```csharp
 using BepInEx;
@@ -62,43 +70,35 @@ public sealed class LastAliveMode : GameModeBase
     public override string DisplayName => "LAST ALIVE";
     public override string Description => "A short explanation shown in the session rules panel.";
 
-    public override void OnEnabled(GameModeContext context)
-    {
-        if (context.IsHost) context.SetStatus("Last Alive mode enabled");
-    }
-
     public override void OnPlayerDeath(GameModeContext context, int peerId, bool localPlayer, int deathType)
     {
-        // The host should decide shared outcomes.
         if (context.IsHost)
             context.SetStatus("A player died");
     }
 }
 ```
 
-`GameModeBase` provides empty callback implementations, so a mode only needs to override the callbacks it uses. A mode can be selected from the session rules panel or by the host calling `GameModeAPI.SelectMode("example.lastalive")`.
+`GameModeBase` provides empty implementations for unused callbacks. Callbacks cover mode enable/disable, per-frame updates, scene changes, deaths, completed nights, and mode messages. Clients can send requests with `SendRequestToHost(byte[])`. The host must validate requests before acting. The host sends authoritative state with `Broadcast(byte[])`. Messages are reliable and limited to 4,096 bytes. `GameModeAPI.SelectMode("example.lastalive")` lets the host select a registered mode from code. Built-in Gauntlet shares the selector and stays in Crawlspace2MP to coordinate progression and campaign-save protection.
 
-### Callbacks and network messages
+## CI and release setup
 
-- `OnEnabled` / `OnDisabled`: the selected session mode changed.
-- `OnUpdate`: called each Unity frame while the multiplayer manager is active. Keep the work brief and never block the game thread.
-- `OnSceneChanged`: receives the previous and current scene names.
-- `OnPlayerDeath`: receives the peer ID (`-1` for the local player), whether the local player died, and the game's death type.
-- `OnNightCompleted`: receives the completed night number.
-- `OnMessage`: receives the sender peer ID, whether the message is a client request, and its payload.
+Build automation needs game reference assemblies and the `mpassets` bundle without checking them into this public repository. Store a ZIP of the required files described in [`lib/README.md`](lib/README.md) in an authenticated download location, then configure:
 
-`GameModeContext` provides host and connection status, player count, and the active scene. Clients can send a request with `SendRequestToHost(byte[])`; the host must validate every request before acting on it. The host can send authoritative state with `Broadcast(byte[])`. Messages are reliable and limited to 4,096 bytes. Requests go only to the host; broadcasts go to other peers. The API does not validate requests or relay them automatically.
+- Repository secret `GAME_REFERENCE_ARCHIVE_URL` with the private ZIP link (OneDrive share links are converted to direct downloads)
+- Repository secret `GAME_REFERENCE_ARCHIVE_TOKEN` if the URL requires a bearer token
+- Protected GitHub Environment `github-release` with required reviewers
+- Protected GitHub Environment `thunderstore-release` with required reviewers
+- Environment secret `TCLI_AUTH_TOKEN` in `thunderstore-release`
+- Repository variable `THUNDERSTORE_NAMESPACE` with the owning Thunderstore team namespace
 
-The built-in Gauntlet remains part of Crawlspace2MP because it coordinates campaign-save protection, unlocks, deaths, and synchronized returns to Home. It uses the same session mode selector as custom modes.
+Forked pull requests do not receive repository secrets, so they cannot download the private build archive and their compile job will stop with a clear error. Maintainers can validate those changes on a branch with access. Keep game references out of public pull requests and the repository.
 
-## Configuration
+Push a `vMAJOR.MINOR.PATCH` tag to prepare a GitHub release. GitHub release approval uses `github-release`. Thunderstore publishing is started independently from Actions and uses `thunderstore-release`, allowing GitHub-only releases. The package config targets the Crawlspace 2 community and Mods category. Set `THUNDERSTORE_NAMESPACE` to the owning team namespace (`Bub` for the current listing).
 
-Config file: `BepInEx/config/com.crawlspace2.multiplayer.cfg`
+Use **Actions → Build and validate** for a manual, versioned package build; its version must match the plugin and manifest. Push and pull request builds upload the staged install files, while tagged and manual builds also upload the validated Thunderstore package.
 
-- **VerboseLogging** - Enable detailed logs for bug reports (default: off)
+Keep the plugin version, Thunderstore manifest, and changelog synchronized. Release workflows reject mismatched versions and duplicate releases.
 
-## Feedback & Bugs
+## Contributing
 
-Discord: https://discord.com/invite/BDZ6NjegeR
-
-Enable VerboseLogging in the config, reproduce the issue, and share `BepInEx/LogOutput.log` when reporting bugs.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for build requirements and review expectations. Issues and pull requests should use the supplied templates.
