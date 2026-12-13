@@ -56,6 +56,12 @@ jobs:
           $archiveUrl = $env:ARCHIVE_URL
           $archiveUri = [Uri]$archiveUrl
           $downloadCandidates = @()
+          if ($archiveUri.Host -eq 'api.github.com') {
+            if ([string]::IsNullOrWhiteSpace($env:ARCHIVE_TOKEN)) { throw 'Configure repository secret GAME_REFERENCE_ARCHIVE_TOKEN with read-only access to the private reference repository.' }
+            $headers.Accept = 'application/vnd.github.raw'
+            $headers['X-GitHub-Api-Version'] = '2022-11-28'
+            $headers['User-Agent'] = 'Crawlspace2MP-CI'
+          }
           $isOneDriveLink = $archiveUri.Host -eq '1drv.ms' -or $archiveUri.Host -match '(^|\.)onedrive\.live\.com$'
           if ($isOneDriveLink) {
             # The regular share page can return a Microsoft edge-block page to hosted runners.
@@ -82,9 +88,9 @@ jobs:
               $failedMethods += $candidate.Label
             }
           }
-          if (-not $downloaded) { throw "Could not download the private reference ZIP. Failed methods: $($failedMethods -join ', '). Microsoft may be blocking hosted-runner downloads; use a private GitHub reference store if the OneDrive share endpoint is unavailable." }
+          if (-not $downloaded) { throw "Could not download the private reference ZIP. Failed methods: $($failedMethods -join ', '). Check the archive URL, download permissions, and any required access token." }
           try { Expand-Archive -LiteralPath references.zip -DestinationPath lib -Force -ErrorAction Stop }
-          catch { throw 'The configured archive link did not return a ZIP. Check that the OneDrive link allows anyone with the link to view and download.' }
+          catch { throw 'The configured archive URL did not return a ZIP. Check that it points to the archive file and that its access token can read the file.' }
           Remove-Item references.zip
           $steamDll = Join-Path lib 'steam_api64.dll'
           if (-not (Test-Path $steamDll -PathType Leaf)) { throw 'Reference archive is missing steam_api64.dll at its root.' }
