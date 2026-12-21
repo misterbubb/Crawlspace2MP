@@ -102,3 +102,11 @@ Keep the plugin version, Thunderstore manifest, and changelog synchronized. Rele
 ## Contributing
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for build requirements and review expectations. Issues and pull requests should use the supplied templates.
+
+### 💜 Support My Work
+
+If you enjoy my mods and would like to support future development, consider supporting me on Ko-fi!
+
+Donations are completely optional but greatly appreciated. Your support helps me continue creating, maintaining, and improving free mods for the community.
+
+☕ **[Support me on Ko-fi](https://ko-fi.com/mrbub)**
