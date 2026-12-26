@@ -3,9 +3,12 @@ using System.Collections.Generic;
 
 namespace Crawlspace2MP
 {
+    /// <summary>How players find each other. The menu words itself by this.</summary>
+    public enum TransportKind { Online, Steam, Wifi }
+
     /// <summary>
     /// Platform-agnostic network transport interface.
-    /// Implemented by SteamTransport.
+    /// Implemented by EosTransport and LanTransport (PC and Quest) and SteamTransport (PC only).
     /// </summary>
     public interface INetworkTransport
     {
@@ -19,6 +22,22 @@ namespace Crawlspace2MP
         int ConnectedPeerCount { get; }
         int Ping { get; }
         bool IsPeerHost(int peerId);
+        /// <summary>True when this player owns the lobby right now, including during host migration.</summary>
+        bool IsLobbyOwner { get; }
+
+        // --- Identity ---
+        /// <summary>Stable, non-zero id of this player for the session. Fits in a positive signed 64-bit value.</summary>
+        ulong LocalPlayerId { get; }
+        /// <summary>Id of a connected peer, or 0 when unknown.</summary>
+        ulong GetPeerPlayerId(int peerId);
+        string GetHostName();
+
+        // --- Capabilities ---
+        TransportKind Kind { get; }
+        /// <summary>Short name for status messages, for example "Steam".</summary>
+        string DisplayName { get; }
+        /// <summary>True when Steam Voice is available to every player in the lobby.</summary>
+        bool SupportsSteamVoice { get; }
 
         // --- Core events (peer ID based) ---
         event Action<int> OnPeerConnected;
@@ -39,6 +58,8 @@ namespace Crawlspace2MP
 
         // --- Lifecycle ---
         bool Initialize();
+        /// <summary>Why it could not start, when that only turned out after Initialize. Otherwise null.</summary>
+        string StartProblem { get; }
         void Shutdown();
         void Update();
 
@@ -61,6 +82,22 @@ namespace Crawlspace2MP
         string GetPlayerName();
         List<string> GetConnectedPlayerNames();
         void InviteFriends();
+
+        // --- Joinable games and invites ---
+        List<JoinableGame> GetJoinableGames();
+        List<JoinableGame> GetInvitablePlayers();
+        bool InvitePlayer(ulong playerId);
+    }
+
+    /// <summary>One row in the lobby browser or invite list.</summary>
+    public class JoinableGame
+    {
+        public string Name;
+        public ulong PlayerId;
+        public bool IsInGame;
+        public bool IsJoinable;
+        public ulong LobbyId;
+        public string Status;
     }
 
     /// <summary>
@@ -70,27 +107,27 @@ namespace Crawlspace2MP
     {
         private byte[] _buffer;
         private int _position;
-        
+
         public PacketWriter(int initialCapacity = 256)
         {
             _buffer = new byte[initialCapacity];
             _position = 0;
         }
-        
+
         public void Reset()
         {
             _position = 0;
         }
-        
+
         public byte[] GetBytes()
         {
             var result = new byte[_position];
             Array.Copy(_buffer, result, _position);
             return result;
         }
-        
+
         public int Length => _position;
-        
+
         private void EnsureCapacity(int additionalBytes)
         {
             if (_position + additionalBytes > _buffer.Length)
@@ -106,12 +143,12 @@ namespace Crawlspace2MP
             EnsureCapacity(1);
             _buffer[_position++] = value;
         }
-        
+
         public void Put(bool value)
         {
             Put((byte)(value ? 1 : 0));
         }
-        
+
         public void Put(int value)
         {
             EnsureCapacity(4);
@@ -120,7 +157,7 @@ namespace Crawlspace2MP
             _buffer[_position++] = (byte)(value >> 16);
             _buffer[_position++] = (byte)(value >> 24);
         }
-        
+
         public void Put(long value)
         {
             var bytes = BitConverter.GetBytes(value);
@@ -128,7 +165,7 @@ namespace Crawlspace2MP
             Array.Copy(bytes, 0, _buffer, _position, 8);
             _position += 8;
         }
-        
+
         public void Put(float value)
         {
             var bytes = BitConverter.GetBytes(value);
@@ -136,7 +173,7 @@ namespace Crawlspace2MP
             Array.Copy(bytes, 0, _buffer, _position, 4);
             _position += 4;
         }
-        
+
         public void Put(double value)
         {
             var bytes = BitConverter.GetBytes(value);
@@ -144,7 +181,7 @@ namespace Crawlspace2MP
             Array.Copy(bytes, 0, _buffer, _position, 8);
             _position += 8;
         }
-        
+
         public void Put(string value)
         {
             if (string.IsNullOrEmpty(value))
@@ -159,7 +196,7 @@ namespace Crawlspace2MP
             _position += bytes.Length;
         }
     }
-    
+
     /// <summary>
     /// Simple byte reader for network packets
     /// </summary>
@@ -168,27 +205,27 @@ namespace Crawlspace2MP
         private byte[] _buffer;
         private int _position;
         private int _length;
-        
+
         public PacketReader(byte[] data)
         {
             _buffer = data ?? throw new ArgumentNullException(nameof(data));
             _position = 0;
             _length = data.Length;
         }
-        
+
         public int AvailableBytes => _length - _position;
-        
+
         public byte GetByte()
         {
             EnsureAvailable(1);
             return _buffer[_position++];
         }
-        
+
         public bool GetBool()
         {
             return GetByte() != 0;
         }
-        
+
         public int GetInt()
         {
             EnsureAvailable(4);
@@ -199,7 +236,7 @@ namespace Crawlspace2MP
             _position += 4;
             return value;
         }
-        
+
         public long GetLong()
         {
             EnsureAvailable(8);
@@ -207,7 +244,7 @@ namespace Crawlspace2MP
             _position += 8;
             return value;
         }
-        
+
         public float GetFloat()
         {
             EnsureAvailable(4);
@@ -215,7 +252,7 @@ namespace Crawlspace2MP
             _position += 4;
             return value;
         }
-        
+
         public double GetDouble()
         {
             EnsureAvailable(8);
@@ -223,7 +260,7 @@ namespace Crawlspace2MP
             _position += 8;
             return value;
         }
-        
+
         public string GetString()
         {
             int length = GetInt();

@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Standalone Quest build (LemonLoader, IL2CPP). Compiles the same src folder as the PC build with QUEST defined.
+       See BUILDING.md in this folder for where the references come from. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Crawlspace2MP.Quest</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <DefineConstants>$(DefineConstants);QUEST</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>none</DebugType>
+    <NoWarn>$(NoWarn);CS1701;CS1702</NoWarn>
+    <LoaderDir Condition="'$(LoaderDir)' == ''">..\lib\quest\loader</LoaderDir>
+    <InteropDir Condition="'$(InteropDir)' == ''">..\lib\quest\interop</InteropDir>
+    <StageDir>..\artifacts\quest</StageDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\src\**\*.cs" Exclude="..\src\Preloader\**" />
+    <Reference Include="$(LoaderDir)\MelonLoader.dll;$(LoaderDir)\0Harmony.dll;$(LoaderDir)\Il2CppInterop.Runtime.dll;$(LoaderDir)\Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(InteropDir)\*.dll" Private="false" />
+    <!-- Optional helmet. Without it other players get a simple look. -->
+    <EmbeddedResource Include="mpassets.quest" LogicalName="mpassets.quest" Condition="Exists('mpassets.quest')" />
+  </ItemGroup>
+
+  <!-- Online play, see the PC project. -->
+  <PropertyGroup Condition="Exists('..\lib\eos\csharp')">
+    <DefineConstants>$(DefineConstants);EOS;EOS_PLATFORM_WINDOWS_64</DefineConstants>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('..\lib\eos\csharp')">
+    <Compile Include="..\lib\eos\csharp\**\*.cs" />
+    <Reference Include="$(LoaderDir)\JNISharp.dll" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\local\Crawlspace2MP.eos.txt" LogicalName="Crawlspace2MP.eos.txt" Condition="Exists('..\local\Crawlspace2MP.eos.txt')" />
+    <EosFile Include="..\lib\eos\libEOSSDK.so;..\lib\eos\*.dex" />
+  </ItemGroup>
+
+  <!-- Laid out like the MelonLoader folder on the headset, so that players can copy it over as it is. -->
+  <Target Name="StageQuest" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(StageDir)\Mods" />
+    <Copy SourceFiles="@(EosFile)" DestinationFolder="$(StageDir)\UserData\Crawlspace2MP\eos" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="README.md;..\LICENSE;..\THIRD-PARTY-NOTICES.md" DestinationFolder="$(StageDir)" />
+    <Message Text="Staged the Quest files under artifacts\quest" Importance="high" />
+  </Target>
+</Project>

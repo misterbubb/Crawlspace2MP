@@ -29,11 +29,11 @@ desktop.ini
 # Logs
 *.log
 
-# Decompiled game project (reference only, do NOT commit)
+# Decompiled game
 crawlspace2decompiledunityproject/
 Assembly-CSharp/
 
-# Game DLLs (users must source these themselves — see lib/README.md)
+# Game files (see lib/README.md)
 lib/*.dll
 lib/mpassets
 !lib/.gitkeep
@@ -49,3 +49,12 @@ Thunderstore/build/
 # Local testing
 local/
 test/
+
+# Quest build references (generated or downloaded, never committed)
+lib/quest/
+quest/mpassets.quest
+quest-dump/
+
+# Epic Online Services SDK and the mod's Epic credentials, never committed
+lib/eos/
+*.eos.txt

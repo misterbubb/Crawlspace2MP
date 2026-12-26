@@ -1,11 +1,5 @@
-using BepInEx;
-using BepInEx.Logging;
 using HarmonyLib;
-using Steamworks;
-using Steamworks.Data;
-using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Crawlspace2MP
 {
@@ -18,8 +12,8 @@ namespace Crawlspace2MP
         }
     }
 
-    // The stock method writes NightsCompleted to PlayerPrefs. In Gauntlet, keep
-    // unlock progression in the host-synchronized session state instead.
+    // The game saves NightsCompleted here. In Gauntlet the progress stays in
+    // the session instead.
     [HarmonyPatch(typeof(sceneLeave), "loadSelectedNight")]
     public class GauntletProgressSavePatch
     {
@@ -30,8 +24,7 @@ namespace Crawlspace2MP
                 playerSync.NotifyGameModeNightCompleted(__instance.thisNightID - 1);
             if (playerSync == null || !playerSync.IsGauntletSession) return true;
 
-            var sceneNameField = typeof(sceneLeave).GetField("scenename",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var sceneNameField = typeof(sceneLeave).GameField("scenename");
             if (sceneNameField == null)
             {
                 Plugin.Log.LogError("[Gauntlet] sceneLeave.scenename was not found; blocked the stock save write");
@@ -45,40 +38,37 @@ namespace Crawlspace2MP
             return false;
         }
     }
-    
-    // Harmony patches to block client from controlling game flow
-    // A player is a "client" if they're connected AND they're not the lobby owner
+
+    // Only the lobby owner controls where the game goes
     [HarmonyPatch(typeof(calenderControl), "increaseValue")]
     public class CalendarIncreasePatch
     {
         static bool Prefix()
         {
-            // Block if we're in a multiplayer session but not the lobby owner
-            var steam = MPManager.Instance?.Steam;
-            if (steam != null && steam.IsInLobby && steam.IsConnected)
+            // In a session, but not the owner
+            var network = MPManager.Instance?.Network;
+            if (network != null && network.IsInLobby && network.IsConnected)
             {
-                // Check if we're actually the lobby owner
-                bool isLobbyOwner = steam.CurrentLobby.Owner.Id == Steamworks.SteamClient.SteamId;
+                bool isLobbyOwner = network.IsLobbyOwner;
                 if (!isLobbyOwner)
                 {
                     Plugin.LogDebug("[Client] Calendar blocked - only host can select night");
-                    return false; // Skip original method
+                    return false;
                 }
             }
-            return true; // Allow original method
+            return true;
         }
     }
-    
+
     [HarmonyPatch(typeof(calenderControl), "decreaseValue")]
     public class CalendarDecreasePatch
     {
         static bool Prefix()
         {
-            // Block if we're in a multiplayer session but not the lobby owner
-            var steam = MPManager.Instance?.Steam;
-            if (steam != null && steam.IsInLobby && steam.IsConnected)
+            var network = MPManager.Instance?.Network;
+            if (network != null && network.IsInLobby && network.IsConnected)
             {
-                bool isLobbyOwner = steam.CurrentLobby.Owner.Id == Steamworks.SteamClient.SteamId;
+                bool isLobbyOwner = network.IsLobbyOwner;
                 if (!isLobbyOwner)
                 {
                     return false;
@@ -87,15 +77,15 @@ namespace Crawlspace2MP
             return true;
         }
     }
-    
+
     [HarmonyPatch(typeof(doorSceneChange), "OnTriggerEnter")]
     public class DoorPatch
     {
         static bool Prefix(doorSceneChange __instance, Collider other)
         {
-            var steam = MPManager.Instance?.Steam;
-            if (steam == null || !steam.IsRunning) return true; // Not in multiplayer
-            if (!steam.IsInLobby) return false;
+            var network = MPManager.Instance?.Network;
+            if (network == null || !network.IsRunning) return true;
+            if (!network.IsInLobby) return false;
             // The game sends its VR hand physics colliders here as LeftCollider and
             // RightCollider. Their transforms can be outside the Gorilla player
             // hierarchy, so retain the vanilla trigger and recognize those names.
@@ -109,12 +99,12 @@ namespace Crawlspace2MP
             }
 
             var playerSync = MPManager.Instance?.PlayerSync;
-            if (steam.IsHost && playerSync?.GauntletEnabled == true && calenderControl.nightSelected <= 0)
+            if (network.IsHost && playerSync?.GauntletEnabled == true && calenderControl.nightSelected <= 0)
                 playerSync.ApplyGauntletCalendarState();
 
             if (calenderControl.nightSelected <= 0)
             {
-                if (steam.IsHost)
+                if (network.IsHost)
                 {
                     MPManager.Instance.StatusMessage = "Select a night before readying";
                     Plugin.Log.LogWarning("[Ready] Host touched the door before selecting a night");
@@ -127,14 +117,14 @@ namespace Crawlspace2MP
             }
 
             bool accepted = playerSync != null && playerSync.SetLocalDoorReady(true);
-            Plugin.LogDebug($"[Ready] Door touch from '{(other != null ? other.name : "<null>")}' accepted={accepted}, host={steam.IsHost}, players={playerSync?.ReadyPlayerCount ?? 0}/{playerSync?.ReadyPlayerTotal ?? 0}, night={calenderControl.nightSelected}");
+            Plugin.LogDebug($"[Ready] Door touch from '{(other != null ? other.name : "<null>")}' accepted={accepted}, host={network.IsHost}, players={playerSync?.ReadyPlayerCount ?? 0}/{playerSync?.ReadyPlayerTotal ?? 0}, night={calenderControl.nightSelected}");
             return false;
         }
 
         private static bool IsLocalPlayerCollider(Collider other)
         {
             if (other == null) return false;
-            var localPlayer = GorillaLocomotion.Player.Instance;
+            var localPlayer = GorillaPlayer.Instance;
             if (localPlayer == null) return false;
             Transform playerTransform = localPlayer.transform;
             if (other.transform == playerTransform || other.transform.IsChildOf(playerTransform))
@@ -169,7 +159,7 @@ namespace Crawlspace2MP
             if (doorCollider == null) doorCollider = door.GetComponentInChildren<Collider>();
             if (doorCollider == null) return false;
 
-            var localPlayer = GorillaLocomotion.Player.Instance;
+            var localPlayer = GorillaPlayer.Instance;
             if (localPlayer != null &&
                 (IsHandTouchingCollider(localPlayer.leftHandTransform, doorCollider) ||
                  IsHandTouchingCollider(localPlayer.rightHandTransform, doorCollider)))
@@ -199,28 +189,28 @@ namespace Crawlspace2MP
                 (collider.transform == root || collider.transform.IsChildOf(root));
         }
     }
-    
+
     [HarmonyPatch(typeof(sceneLeave), "OnTriggerEnter")]
     public class SceneLeavePatch
     {
         static bool Prefix(sceneLeave __instance, Collider other)
         {
-            var steam = MPManager.Instance?.Steam;
-            if (steam == null || !steam.IsInLobby) return true; // Not in multiplayer
-            
-            // Ghosts can't trigger scene exits
+            var network = MPManager.Instance?.Network;
+            if (network == null || !network.IsInLobby) return true;
+
+            // Ghosts can't leave the night
             if (MPManager.Instance?.PlayerSync != null && MPManager.Instance.PlayerSync.IsLocalGhost)
             {
                 return false;
             }
-            
-            // All alive remote players must be in the main room to leave
+
+            // Everyone alive has to be in the main room
             if (MPManager.Instance?.PlayerSync != null)
             {
                 var alivePositions = MPManager.Instance.PlayerSync.GetRemotePlayerPositionsNonGhost();
                 foreach (var pos in alivePositions)
                 {
-                    // Main room bounds (same as clown room check)
+                    // The main room, with a little room to spare
                     bool inMainRoom = pos.x > -6.8f && pos.x < 0.5f && pos.z > -4.3f && pos.z < 3.1f;
                     if (!inMainRoom)
                     {
@@ -229,18 +219,18 @@ namespace Crawlspace2MP
                     }
                 }
             }
-            
-            bool isLobbyOwner = steam.CurrentLobby.Owner.Id == Steamworks.SteamClient.SteamId;
-            
-            // Any player (host or client) can trigger exit — the "all alive players in room"
-            // check above already gates it. Send scene change so the other player loads too.
-            if (steam.IsRunning)
+
+            bool isLobbyOwner = network.IsLobbyOwner;
+
+            // Anyone can open the door once everybody is there. The scene
+            // change is sent so that the others follow.
+            if (network.IsRunning)
             {
                 __instance.loadSelectedNight();
-                
-                var scenenameField = typeof(sceneLeave).GetField("scenename", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+
+                var scenenameField = typeof(sceneLeave).GameField("scenename");
                 string sceneName = scenenameField?.GetValue(__instance) as string;
-                
+
                 if (!string.IsNullOrEmpty(sceneName))
                 {
                     if (isLobbyOwner)
@@ -265,26 +255,25 @@ namespace Crawlspace2MP
                 // the host approves the transition for the whole lobby.
                 return false;
             }
-            
+
             return true;
         }
     }
-    
+
     [HarmonyPatch(typeof(StartMenu), "LoadScene")]
     public class StartMenuPatch
     {
         static bool Prefix()
         {
-            // Block if connected as client
-            if (MPManager.Instance?.Steam != null && 
-                MPManager.Instance.Steam.IsConnected && 
-                !MPManager.Instance.Steam.IsHost)
+            if (MPManager.Instance?.Network != null &&
+                MPManager.Instance.Network.IsConnected &&
+                !MPManager.Instance.Network.IsHost)
             {
                 return false;
             }
             return true;
         }
     }
-    
-    // Sync painting flashes between players
+
+    // Tell the others about a painting flash
 }

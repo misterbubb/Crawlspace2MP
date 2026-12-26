@@ -1,13 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using Steamworks;
 using UnityEngine;
-using UnityEngine.AI;
 using UnityEngine.SceneManagement;
-using UnityEngine.Video;
-using GorillaLocomotion;
-using TMPro;
 using Object = UnityEngine.Object;
 
 namespace Crawlspace2MP
@@ -28,13 +22,12 @@ namespace Crawlspace2MP
                 return;
             }
 
-            if (MpPacketType.RequiresHostAuthority(packetType) && !_steam.IsPeerHost(peerId))
+            if (MpPacketType.RequiresHostAuthority(packetType) && !_network.IsPeerHost(peerId))
             {
                 Plugin.Log.LogWarning($"Ignoring host-authoritative packet {packetType} from non-host peer {peerId}");
                 return;
             }
 
-            // Route to appropriate handler
             switch (packetType)
             {
                 case MpPacketType.PlayerPosition:
@@ -106,29 +99,17 @@ namespace Crawlspace2MP
                 case MpPacketType.Pong:
                     HandlePong(peerId, reader);
                     break;
-                case MpPacketType.HostMigration:
-                    HandleHostMigration(peerId, reader);
-                    break;
                 case MpPacketType.ClownState:
                     HandleClownState(reader);
                     break;
                 case MpPacketType.ClownAttack:
                     HandleClownAttack(reader);
                     break;
-                case MpPacketType.SmileTrigger:
-                    HandleSmileTrigger(reader);
-                    break;
                 case MpPacketType.VentDoor:
                     HandleVentDoor(peerId, reader);
                     break;
-                case MpPacketType.PaintingDeath:
-                    HandlePaintingDeath();
-                    break;
                 case MpPacketType.EndProgress:
                     HandleEndProgress(reader);
-                    break;
-                case MpPacketType.EarCovering:
-                    HandleEarCovering(peerId, reader);
                     break;
                 case MpPacketType.TargetedKill:
                     HandleTargetedKill(reader);
@@ -163,13 +144,11 @@ namespace Crawlspace2MP
                 case MpPacketType.GameModeData:
                     HandleGameModeData(peerId, reader);
                     break;
+                case MpPacketType.AutoTest:
+                    HandleTestMessage(peerId, reader);
+                    break;
                 case VoiceChat.PACKET_VOICE:
                     MPManager.Instance?.VoiceChat?.OnVoiceDataReceived(peerId, reader);
-                    break;
-                case SpectateSystem.PACKET_SPECTATE_FRAME:
-                case SpectateSystem.PACKET_SPECTATE_START:
-                case SpectateSystem.PACKET_SPECTATE_STOP:
-                    MPManager.Instance?.Spectate?.OnPacketReceived(packetType, reader);
                     break;
                 default:
                     Plugin.Log.LogWarning($"Unknown packet type: {packetType}");
@@ -177,7 +156,6 @@ namespace Crawlspace2MP
             }
         }
 
-        // Packet handlers using PacketReader
         private void HandlePositionPacket(int peerId, PacketReader reader)
         {
             if (!_remotePlayers.TryGetValue(peerId, out var remote))
@@ -195,7 +173,6 @@ namespace Crawlspace2MP
             var rightHandPos = new Vector3(reader.GetFloat(), reader.GetFloat(), reader.GetFloat());
             var rightHandRot = new Quaternion(reader.GetFloat(), reader.GetFloat(), reader.GetFloat(), reader.GetFloat());
 
-            // Read hand poses
             float leftGrip = reader.GetFloat();
             float leftTrigger = reader.GetFloat();
             float rightGrip = reader.GetFloat();
@@ -222,12 +199,12 @@ namespace Crawlspace2MP
 
             // Clients request night exits; only the host can approve and broadcast
             // a scene transition. Other clients ignore peer-to-peer requests.
-            if (_steam.IsHost && !_steam.IsPeerHost(peerId))
+            if (_network.IsHost && !_network.IsPeerHost(peerId))
             {
                 HandleClientSceneChangeRequest(peerId, sceneName, nightSelected);
                 return;
             }
-            if (!_steam.IsHost && !_steam.IsPeerHost(peerId))
+            if (!_network.IsHost && !_network.IsPeerHost(peerId))
                 return;
 
             // If transitioning out of a Night, route completion through the Gauntlet
@@ -255,19 +232,23 @@ namespace Crawlspace2MP
             if (_gauntletEnabled && sceneName.Equals("Home", StringComparison.OrdinalIgnoreCase))
                 IsGhostSceneReload = false;
 
-            if (_steam.IsHost && _localIsGhost)
+            if (_network.IsHost && _localIsGhost)
             {
                 // Ghost host: client triggered exit, follow them
                 IsLoadingFromSync = true;
                 ResetGhostState();
                 SceneManager.LoadScene(sceneName);
             }
-            else if (_steam.IsHost)
+            else if (_network.IsHost)
             {
                 // Alive host: client triggered exit
                 IsLoadingFromSync = true;
-                TriggerClientFade();
                 SceneManager.LoadScene(sceneName);
+            }
+            else if (sceneName.Equals("Home", StringComparison.OrdinalIgnoreCase) && currentScene.Equals(sceneName, StringComparison.OrdinalIgnoreCase))
+            {
+                // Already there, for example after being the last one to die. Do not load it a second time.
+                Plugin.LogDebug("[Client] Already in Home");
             }
             else
             {
@@ -277,14 +258,13 @@ namespace Crawlspace2MP
                 _lastScene = sceneName;
                 _pendingSceneLoad = sceneName;
                 _sceneLoadDelayTimer = 0.1f; // Minimal delay, just enough to defer to Update
-                TriggerClientFade();
             }
         }
 
         private void HandleClientSceneChangeRequest(int peerId, string requestedScene, int requestedNight)
         {
             string currentScene = SceneManager.GetActiveScene().name;
-            if (!_steam.IsRunning || !currentScene.StartsWith("Night", StringComparison.OrdinalIgnoreCase) ||
+            if (!_network.IsRunning || !currentScene.StartsWith("Night", StringComparison.OrdinalIgnoreCase) ||
                 requestedNight != calenderControl.nightSelected ||
                 !_remotePlayers.TryGetValue(peerId, out var requestingPlayer) || requestingPlayer.IsGhost)
             {
@@ -335,7 +315,7 @@ namespace Crawlspace2MP
         /// </summary>
         public bool StartExitDoorTransition(sceneLeave door, string sceneName)
         {
-            if (_steam == null || !_steam.IsHost || !_steam.IsRunning || door == null ||
+            if (_network == null || !_network.IsHost || !_network.IsRunning || door == null ||
                 door.MTC == null ||
                 (!sceneName.Equals("Home", StringComparison.OrdinalIgnoreCase) &&
                  !sceneName.Equals("EndScene", StringComparison.OrdinalIgnoreCase)))
@@ -361,7 +341,7 @@ namespace Crawlspace2MP
 
         private void HandleExitDoorTransition(int peerId, PacketReader reader)
         {
-            if (_steam == null || _steam.IsHost || !_steam.IsPeerHost(peerId) || reader.AvailableBytes < 8)
+            if (_network == null || _network.IsHost || !_network.IsPeerHost(peerId) || reader.AvailableBytes < 8)
                 return;
 
             string sceneName = reader.GetString();
@@ -403,7 +383,6 @@ namespace Crawlspace2MP
                 ClearDoorReadyState(broadcast: false);
             calenderControl.nightSelected = night;
 
-            // Update the calendar visual on client side
             var calendar = UnityEngine.Object.FindObjectOfType<calenderControl>();
             if (calendar != null)
             {
@@ -415,7 +394,6 @@ namespace Crawlspace2MP
         {
             long frame = reader.GetLong();
 
-            // Find TV if not cached
             if (_tvVideoPlayer == null)
             {
                 var tvControl = Object.FindObjectOfType<tvControl>();
@@ -450,7 +428,6 @@ namespace Crawlspace2MP
             int square2 = reader.GetInt();
             int square3 = reader.GetInt();
 
-            // Apply the painting IDs
             _paintingControl.intpaintingTall1 = tall1;
             _paintingControl.intpaintingTall2 = tall2;
             _paintingControl.intpaintingTall3 = tall3;
@@ -458,16 +435,15 @@ namespace Crawlspace2MP
             _paintingControl.intpaintingSquare2 = square2;
             _paintingControl.intpaintingSquare3 = square3;
 
-            // Apply materials - preserve entity state if an entity is currently active
-            // Without this, the periodic sync overwrites entity paintings back to normal
+            // Leave a painting alone while an entity is in it, or this
+            // would turn it back to normal
             var pcType = typeof(paintingControl);
-            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-            bool eTall1 = (bool)pcType.GetField("boolpaintingTall1", flags).GetValue(_paintingControl);
-            bool eTall2 = (bool)pcType.GetField("boolpaintingTall2", flags).GetValue(_paintingControl);
-            bool eTall3 = (bool)pcType.GetField("boolpaintingTall3", flags).GetValue(_paintingControl);
-            bool eSquare1 = (bool)pcType.GetField("boolpaintingSquare1", flags).GetValue(_paintingControl);
-            bool eSquare2 = (bool)pcType.GetField("boolpaintingSquare2", flags).GetValue(_paintingControl);
-            bool eSquare3 = (bool)pcType.GetField("boolpaintingSquare3", flags).GetValue(_paintingControl);
+            bool eTall1 = (bool)pcType.GameField("boolpaintingTall1").GetValue(_paintingControl);
+            bool eTall2 = (bool)pcType.GameField("boolpaintingTall2").GetValue(_paintingControl);
+            bool eTall3 = (bool)pcType.GameField("boolpaintingTall3").GetValue(_paintingControl);
+            bool eSquare1 = (bool)pcType.GameField("boolpaintingSquare1").GetValue(_paintingControl);
+            bool eSquare2 = (bool)pcType.GameField("boolpaintingSquare2").GetValue(_paintingControl);
+            bool eSquare3 = (bool)pcType.GameField("boolpaintingSquare3").GetValue(_paintingControl);
 
             _paintingControl.setPaintingMatSquare(_paintingControl.paintingTall1, tall1, eTall1, true);
             _paintingControl.setPaintingMatSquare(_paintingControl.paintingTall2, tall2, eTall2, true);
@@ -498,7 +474,7 @@ namespace Crawlspace2MP
 
         private void HandleMonsterSyncPacket(int peerId, PacketReader reader)
         {
-            if (_steam.IsHost) return;
+            if (_network.IsHost) return;
 
             int sequence = reader.GetInt();
             int sceneIndex = reader.GetInt();
@@ -512,10 +488,9 @@ namespace Crawlspace2MP
             _lastMonsterSyncSequence = sequence;
             _hasMonsterSyncSequence = true;
 
-            // Find monsters if not cached
             FindMonsters();
 
-            // Sparky: STATE only (triggers at same time), position runs locally
+            // Sparky starts for everyone at once, then each player has their own
             bool hasSparky = reader.GetBool();
             if (hasSparky)
             {
@@ -523,22 +498,20 @@ namespace Crawlspace2MP
 
                 if (_sparky != null)
                 {
-                    // Only sync state if it would START an attack (state 2 = hunt)
-                    // Never overwrite local state with a "lesser" state - local AI handles retreat/wander
-                    var stateField = typeof(sparkyBrain).GetField("currentState", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    // Only the start of a hunt is taken over. The local Sparky decides the rest
+                    var stateField = typeof(sparkyBrain).GameField("currentState");
                     int localState = stateField != null ? (int)stateField.GetValue(_sparky) : 1;
 
-                    // Only apply if host is triggering hunt and we're not already hunting/retreating
                     if (sparkyState == 2 && localState == 1)
                     {
                         stateField?.SetValue(_sparky, sparkyState);
                     }
 
-                    // NavMeshAgent stays ENABLED - Sparky runs locally, chasing THIS player
+                    // The NavMeshAgent stays on, because this Sparky chases the local player
                 }
             }
 
-            // Jeff: STATE only (triggers at same time), position runs locally
+            // Jeff starts for everyone at once, then each player has their own
             bool hasJeff = reader.GetBool();
             if (hasJeff)
             {
@@ -548,29 +521,28 @@ namespace Crawlspace2MP
 
                 if (_jeff != null)
                 {
-                    var stateField = typeof(jeffBrain).GetField("currentState", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    var stateField = typeof(jeffBrain).GameField("currentState");
                     int localState = stateField != null ? (int)stateField.GetValue(_jeff) : 1;
 
-                    // Only apply trigger transitions - don't overwrite active states
-                    // State 2 = hunting (triggered by attackTrigger), let local AI handle the rest
+                    // Only the start of an attack is taken over (state 2)
                     if (jeffState == 2 && localState == 1)
                     {
                         stateField?.SetValue(_jeff, 2);
                     }
 
-                    // NavMeshAgent stays ENABLED - Jeff runs locally, teleporting near THIS player
+                    // The NavMeshAgent stays on, because this Jeff hunts the local player
                 }
             }
 
-            // Smile: FULLY INDEPENDENT - skip sync data (just read to advance reader)
+            // Smile is not shared, but the packet has a place for him
             bool hasSmile = reader.GetBool();
             if (hasSmile)
             {
-                reader.GetBool(); // isChasing - discard
-                reader.GetInt();  // chaseTime - discard
+                reader.GetBool(); // isChasing
+                reader.GetInt(); // chaseTime
             }
 
-            // Henry: FULLY synced position + rotation + state
+            // Henry follows the host
             bool hasHenry = reader.GetBool();
             if (hasHenry)
             {
@@ -581,7 +553,7 @@ namespace Crawlspace2MP
 
                 if (_henry != null)
                 {
-                    // Disable NavMeshAgent on client - position is synced from host
+                    // The host sends his position
                     if (_henry.agent != null && _henry.agent.enabled)
                     {
                         _henry.agent.enabled = false;
@@ -591,15 +563,15 @@ namespace Crawlspace2MP
                     _targetHenryRotation = rot;
                     _hasHenryTarget = true;
 
-                    var resetField = typeof(henryBrain).GetField("resetSwitch", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    var resetField = typeof(henryBrain).GameField("resetSwitch");
                     resetField?.SetValue(_henry, resetSwitch);
 
-                    var chaseField = typeof(henryBrain).GetField("chaseSwitch", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    var chaseField = typeof(henryBrain).GameField("chaseSwitch");
                     chaseField?.SetValue(_henry, chaseSwitch);
                 }
             }
 
-            // Harold: FULLY synced position + rotation
+            // Harold follows the host
             bool hasHarold = reader.GetBool();
             if (hasHarold)
             {
@@ -608,7 +580,7 @@ namespace Crawlspace2MP
 
                 if (_harold != null)
                 {
-                    // Disable NavMeshAgent on client - position is synced from host
+                    // The host sends his position
                     if (_harold.agent != null && _harold.agent.enabled)
                     {
                         _harold.agent.enabled = false;
@@ -620,7 +592,7 @@ namespace Crawlspace2MP
                 }
             }
 
-            // Clown: FULLY synced which clown is active
+            // The clown sits where the host says
             bool hasClown = reader.GetBool();
             if (hasClown)
             {
@@ -645,8 +617,6 @@ namespace Crawlspace2MP
             _isReceivingJeffFlash = false;
         }
 
-        // Dead code removed — active handlers are HandleBatterySync, HandlePuzzleBlock, HandleClownHonk
-
         private void HandleVentSoundPacket(PacketReader reader)
         {
             HandleVentSound(reader);
@@ -659,7 +629,7 @@ namespace Crawlspace2MP
 
             if (locked)
             {
-                _interactionLocks[interactionId] = peerId; // Track which peer holds it
+                _interactionLocks[interactionId] = peerId;
                 _lockTimestamps[interactionId] = Time.time;
             }
             else
@@ -674,7 +644,7 @@ namespace Crawlspace2MP
             bool isHostSnapshot = reader.GetBool();
             if (isHostSnapshot)
             {
-                if (_steam.IsHost || !_steam.IsPeerHost(peerId)) return;
+                if (_network.IsHost || !_network.IsPeerHost(peerId)) return;
                 int sceneIndex = reader.GetInt();
                 if (sceneIndex != SceneManager.GetActiveScene().buildIndex) return;
                 _sharedExitAliveCount = Mathf.Clamp(reader.GetInt(), 0, 10);
@@ -687,7 +657,7 @@ namespace Crawlspace2MP
             }
 
             // Only the host accepts client contribution updates.
-            if (!_steam.IsHost) return;
+            if (!_network.IsHost) return;
             int contributionSceneIndex = reader.GetInt();
             if (contributionSceneIndex != SceneManager.GetActiveScene().buildIndex) return;
             int contribution = reader.GetInt();
@@ -788,16 +758,14 @@ namespace Crawlspace2MP
                 remote.SetGhostState(isGhost);
                 Plugin.LogDebug($"[Death] Set peer {peerId} ghost state to {isGhost}");
             }
-            if (isGhost && _steam.IsHost)
+            if (isGhost && _network.IsHost)
                 TriggerGauntletWipe($"peer {peerId}", dyingPeerId: peerId);
             if (newlyGhosted)
                 NotifyGameModePlayerDeath(peerId, false, deathType);
             if (isGhost) _peerEntityVisibility.Remove(peerId);
             if (isGhost) _targetedKillCooldowns.Remove(peerId);
-            if (isGhost) _remotePlayersCoveringEars.Remove(peerId);
 
-            // Clear remote player's battery state when they die
-            // This prevents their battery from blocking slots for the surviving player
+            // A dead player's battery must not block a slot for the others
             if (isGhost && _remoteBatteryStates.ContainsKey(peerId))
             {
                 _remoteBatteryStates[peerId].LocationID = 0;
@@ -850,7 +818,7 @@ namespace Crawlspace2MP
                     if (!kvp.Value.IsGhost) { anyoneAlive = true; break; }
                 }
 
-                if (!anyoneAlive && _steam.IsHost)
+                if (!anyoneAlive && _network.IsHost)
                 {
                     string currentScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
                     if (currentScene.Contains("Night"))
@@ -864,13 +832,6 @@ namespace Crawlspace2MP
             }
 
             Plugin.LogDebug($"[Death] Partner death handled - LocalGhost={_localIsGhost}, RemoteGhost={isGhost}");
-
-            // Partner died - if we're still alive in a Night level, start sending spectate frames
-            string currentScene2 = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
-            if (isGhost && !_localIsGhost && currentScene2.Contains("Night"))
-            {
-                MPManager.Instance?.Spectate?.StartSending();
-            }
         }
 
         private void ApplyRemoteGauntletDeathCue(int deathType, int peerId)
@@ -911,15 +872,13 @@ namespace Crawlspace2MP
         }
 
         /// <summary>
-        /// Send data to all peers via Steam
+        /// Send data to all peers
         /// </summary>
         private void SendToAllPeers(bool reliable = true)
         {
-            if (_steam == null || !_steam.IsRunning) return;
+            if (_network == null || !_network.IsRunning) return;
             byte[] data = _writer.GetBytes();
-            _steam.SendToAll(data, reliable);
+            _network.SendToAll(data, reliable);
         }
-
-
     }
 }

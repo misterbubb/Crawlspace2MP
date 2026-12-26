@@ -6,6 +6,8 @@
     <LangVersion>latest</LangVersion>
     <GamePluginsDir Condition="'$(GamePluginsDir)' == ''"></GamePluginsDir>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The Quest build's files. Without this, its Unity assemblies are picked up in place of the PC ones. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);quest\**;quest-dump\**;lib\quest\**;artifacts\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <Import Project="Directory.Build.user.props" Condition="Exists('Directory.Build.user.props')" />
@@ -23,6 +25,15 @@
     <EmbeddedResource Remove="crawlspace2decompiledunityproject\**" />
     <None Remove="src\Preloader\**" />
     <None Remove="crawlspace2decompiledunityproject\**" />
+  </ItemGroup>
+
+  <!-- Online play. Epic's C# SDK (its Source folder) goes in lib\eos\csharp; without it the mod builds without Online. -->
+  <PropertyGroup Condition="Exists('lib\eos\csharp')">
+    <DefineConstants>$(DefineConstants);EOS;EOS_PLATFORM_WINDOWS_64</DefineConstants>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="local\Crawlspace2MP.eos.txt" LogicalName="Crawlspace2MP.eos.txt" Condition="Exists('local\Crawlspace2MP.eos.txt')" />
   </ItemGroup>
 
   <!-- Debug configuration -->
@@ -50,6 +61,10 @@
           DestinationFolder="Thunderstore\BepInEx\plugins\Crawlspace2MP\"
           SkipUnchangedFiles="true"
           Condition="Exists('$(OutputPath)Facepunch.Steamworks.Win64.dll')" />
+    <Copy SourceFiles="lib\eos\EOSSDK-Win64-Shipping.dll"
+          DestinationFolder="Thunderstore\BepInEx\plugins\Crawlspace2MP\"
+          SkipUnchangedFiles="true"
+          Condition="Exists('lib\eos\EOSSDK-Win64-Shipping.dll')" />
     <Copy SourceFiles="mpassets"
           DestinationFolder="Thunderstore\BepInEx\plugins\Crawlspace2MP\"
           SkipUnchangedFiles="true"
@@ -138,12 +153,6 @@
     <!-- Video module for TV sync -->
     <Reference Include="UnityEngine.VideoModule">
       <HintPath>lib\UnityEngine.VideoModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    
-    <!-- Image conversion for spectate JPEG encoding -->
-    <Reference Include="UnityEngine.ImageConversionModule">
-      <HintPath>lib\UnityEngine.ImageConversionModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     

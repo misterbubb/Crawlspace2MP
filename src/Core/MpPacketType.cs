@@ -1,6 +1,6 @@
 namespace Crawlspace2MP
 {
-    /// <summary>Stable byte identifiers for the multiplayer wire protocol.</summary>
+    /// <summary>Stable byte identifiers for the multiplayer wire protocol. 24, 27, 29 to 32 and 41 were used up to 2.0.0.</summary>
     internal static class MpPacketType
     {
         internal const byte PlayerPosition = 1;
@@ -21,9 +21,7 @@ namespace Crawlspace2MP
         internal const byte VentSound = 16;
         internal const byte ClownState = 25;
         internal const byte ClownAttack = 26;
-        internal const byte SmileTrigger = 27;
         internal const byte VentDoor = 28;
-        internal const byte PaintingDeath = 29;
         internal const byte EndProgress = 40;
         internal const byte InteractionLock = 17;
         internal const byte ExitDoorProgress = 18;
@@ -32,8 +30,6 @@ namespace Crawlspace2MP
         internal const byte VersionCheck = 21;
         internal const byte Ping = 22;
         internal const byte Pong = 23;
-        internal const byte HostMigration = 24;
-        internal const byte EarCovering = 41;
         internal const byte TargetedKill = 42;
         internal const byte EntityVisibilityReport = 43;
         internal const byte EntityVisibilitySnapshot = 44;
@@ -45,6 +41,8 @@ namespace Crawlspace2MP
         internal const byte ReadyNightStart = 50;
         internal const byte ExitDoorTransition = 51;
         internal const byte GameModeData = 52;
+        /// <summary>Only used between two devices that were started for the automatic test.</summary>
+        internal const byte AutoTest = 53;
 
         internal static bool RequiresHostAuthority(byte packetType)
         {
@@ -58,7 +56,6 @@ namespace Crawlspace2MP
                 case MpPacketType.PuzzleInit:
                 case MpPacketType.ClownState:
                 case MpPacketType.ClownAttack:
-                case MpPacketType.HostMigration:
                 case MpPacketType.TargetedKill:
                 case MpPacketType.EndProgress:
                 case MpPacketType.EntityVisibilitySnapshot:

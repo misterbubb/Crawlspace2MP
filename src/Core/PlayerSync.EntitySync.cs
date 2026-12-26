@@ -1,13 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using Steamworks;
 using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.SceneManagement;
-using UnityEngine.Video;
-using GorillaLocomotion;
-using TMPro;
 using Object = UnityEngine.Object;
 
 namespace Crawlspace2MP
@@ -34,7 +29,7 @@ namespace Crawlspace2MP
         private void CheckCalendarChange()
         {
             // Only host syncs calendar selection
-            if (!_steam.IsHost) return;
+            if (!_network.IsHost) return;
 
             int currentNight = calenderControl.nightSelected;
             if (currentNight != _lastNightSelected)
@@ -48,16 +43,14 @@ namespace Crawlspace2MP
         private void CheckTvSync()
         {
             // Only host syncs TV
-            if (!_steam.IsHost) return;
+            if (!_network.IsHost) return;
 
-            // Ghost host shouldn't sync TV — fresh scene state would desync client
+            // A ghost host has just reloaded the scene, so its TV would put everyone else's out of sync
             if (_localIsGhost) return;
 
-            // Only sync periodically
             if (Time.time - _lastTvSyncTime < _tvSyncInterval) return;
             _lastTvSyncTime = Time.time;
 
-            // Find TV if not cached
             if (_tvVideoPlayer == null)
             {
                 var tvControl = Object.FindObjectOfType<tvControl>();
@@ -67,7 +60,6 @@ namespace Crawlspace2MP
                 }
                 else
                 {
-                    // Also try MoviePlayerSample
                     var moviePlayer = Object.FindObjectOfType<MoviePlayerSample>();
                     if (moviePlayer != null)
                     {
@@ -97,16 +89,14 @@ namespace Crawlspace2MP
         private void CheckPaintingSync()
         {
             // Only host syncs paintings
-            if (!_steam.IsHost) return;
+            if (!_network.IsHost) return;
 
-            // Ghost host shouldn't sync paintings — client handles their own after host dies
+            // A ghost host has just reloaded the scene; the others look after their own paintings
             if (_localIsGhost) return;
 
-            // Only sync periodically
             if (Time.time - _lastPaintingSyncTime < _paintingSyncInterval) return;
             _lastPaintingSyncTime = Time.time;
 
-            // Find painting controller if not cached
             if (_paintingControl == null)
             {
                 _paintingControl = Object.FindObjectOfType<paintingControl>();
@@ -123,7 +113,6 @@ namespace Crawlspace2MP
             _writer.Reset();
             _writer.Put(MpPacketType.PaintingSync);
 
-            // Send painting IDs (which image is shown)
             _writer.Put(_paintingControl.intpaintingTall1);
             _writer.Put(_paintingControl.intpaintingTall2);
             _writer.Put(_paintingControl.intpaintingTall3);
@@ -153,7 +142,7 @@ namespace Crawlspace2MP
                 _lastScene = currentScene;
 
                 // Only host broadcasts scene changes, and only if not loading from sync
-                if (_steam.IsHost && !IsLoadingFromSync)
+                if (_network.IsHost && !IsLoadingFromSync)
                 {
                     SendSceneChange(currentScene);
                 }
@@ -204,11 +193,11 @@ namespace Crawlspace2MP
                 _lastCrankCharge = -1f;
                 _lastCrankHasBattery = false;
 
-                // FALLBACK: If OnSceneLoaded didn't fire (which can happen when loading from
-                // network callbacks), recreate remote players and clear stale state
-                if (_steam != null && _steam.IsRunning && _connectedPeerIds.Count > 0)
+                // OnSceneLoaded may not fire when a scene is loaded from a network callback. Recreate the
+                // remote players and clear stale state here as well.
+                if (_network != null && _network.IsRunning && _connectedPeerIds.Count > 0)
                 {
-                    // Always clear and recreate — Unity destroys GameObjects on scene load
+                    // Unity destroys these objects on scene load
                     foreach (var remote in _remotePlayers.Values)
                         remote.Destroy();
                     _remotePlayers.Clear();
@@ -227,15 +216,6 @@ namespace Crawlspace2MP
             }
         }
 
-        private bool AnyRemotePlayerValid()
-        {
-            foreach (var remote in _remotePlayers.Values)
-            {
-                if (remote.Head != null) return true;
-            }
-            return false;
-        }
-
         private void ClearRemotePlayers()
         {
             foreach (var remote in _remotePlayers.Values)
@@ -247,7 +227,7 @@ namespace Crawlspace2MP
 
         private void RecreateRemotePlayers()
         {
-            if (_steam == null || _steam == null) return;
+            if (_network == null || _network == null) return;
 
             // Use our tracked peer IDs (more reliable than ConnectedPeerList during scene transitions)
             foreach (var peerId in _connectedPeerIds)
@@ -259,7 +239,6 @@ namespace Crawlspace2MP
                 }
                 else
                 {
-                    // Try to upgrade visuals if we now have access to real models
                     _remotePlayers[peerId].TryUpgradeVisuals();
                 }
             }
@@ -272,7 +251,7 @@ namespace Crawlspace2MP
             _writer.Reset();
             _writer.Put(MpPacketType.SceneChange);
             _writer.Put(sceneName);
-            // Include night selection so client has it BEFORE scene loads
+            // The night has to be known before the scene loads
             _writer.Put(calenderControl.nightSelected);
             SendToAllPeers(true);
             Plugin.LogDebug($"Sent scene change: {sceneName}, night={calenderControl.nightSelected}");
@@ -315,7 +294,6 @@ namespace Crawlspace2MP
                 return; // No flashlight found
             }
 
-            // Check if state changed
             if (currentState != _lastFlashlightState)
             {
                 _lastFlashlightState = currentState;
@@ -339,7 +317,6 @@ namespace Crawlspace2MP
             var backpack = Object.FindObjectOfType<BackpackControl>();
             if (backpack != null)
             {
-                // Get grip and trigger values directly from ActionBasedController
                 if (backpack.controllerLeft != null)
                 {
                     try
@@ -349,7 +326,7 @@ namespace Crawlspace2MP
                     }
                     catch (Exception)
                     {
-                        // Silently ignore - hand pose read can fail during scene transitions
+                        // Can fail during scene transitions
                     }
                 }
 
@@ -362,7 +339,7 @@ namespace Crawlspace2MP
                     }
                     catch (Exception)
                     {
-                        // Silently ignore
+                        // Can fail during scene transitions
                     }
                 }
             }
@@ -379,11 +356,9 @@ namespace Crawlspace2MP
 
             _sendCount++;
 
-            // Track which source we're using
             string source = "none";
 
-            // Get positions from available source (priority order)
-            // Priority: OVR hands (from BackpackControl or OVRCameraRig) > GorillaPlayer > HandControl > Camera fallback
+            // In this order: OVR hands (BackpackControl or OVRCameraRig), GorillaPlayer, HandControl, camera
             if (_ovrHead != null && _ovrLeftHand != null && _ovrRightHand != null)
             {
                 // Use OVR/BackpackControl hands for proper VR tracking
@@ -432,7 +407,7 @@ namespace Crawlspace2MP
                 return; // No source available
             }
 
-            // Body position (not used anymore but still sent for compatibility)
+            // Body position. Unused, but still part of the packet
             Vector3 bodyPos = headPos - Vector3.up * 0.5f;
             Quaternion bodyRot = Quaternion.Euler(0, headRot.eulerAngles.y, 0);
 
@@ -450,13 +425,11 @@ namespace Crawlspace2MP
             WriteVector3(_writer, rightHandPos);
             WriteQuaternion(_writer, rightHandRot);
 
-            // Send hand poses
             _writer.Put(leftGrip);
             _writer.Put(leftTrigger);
             _writer.Put(rightGrip);
             _writer.Put(rightTrigger);
 
-            // Log every 100 sends (~3 seconds) - debug only
             if (_sendCount % 100 == 1)
             {
                 Plugin.LogDebug($"[Send] src={source}");
@@ -492,7 +465,7 @@ namespace Crawlspace2MP
 
         private void SendInteractionLock(string interactionId, bool locked)
         {
-            if (_steam == null || !_steam.IsRunning) return;
+            if (_network == null || !_network.IsRunning) return;
 
             _writer.Reset();
             _writer.Put(MpPacketType.InteractionLock);
@@ -501,154 +474,13 @@ namespace Crawlspace2MP
             SendToAllPeers(true);
         }
 
-        // Try to trigger the game's fade effect for smoother transitions
-        private void TriggerClientFade()
-        {
-            try
-            {
-                // Try to find and trigger the game's fade system
-                // Use reflection to avoid type name conflicts
-                var fadeControlType = System.Type.GetType("fadeControl, Assembly-CSharp");
-                if (fadeControlType == null)
-                {
-                    // Try finding it in loaded assemblies
-                    foreach (var asm in System.AppDomain.CurrentDomain.GetAssemblies())
-                    {
-                        fadeControlType = asm.GetType("fadeControl");
-                        if (fadeControlType != null) break;
-                    }
-                }
-
-                if (fadeControlType != null)
-                {
-                    var fadeObj = Object.FindObjectOfType(fadeControlType);
-                    if (fadeObj != null)
-                    {
-                        // Try to call fade method via reflection
-                        var fadeMethod = fadeControlType.GetMethod("fadeOut", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                        if (fadeMethod != null)
-                        {
-                            fadeMethod.Invoke(fadeObj, null);
-                        }
-                    }
-                }
-            }
-            catch (System.Exception ex)
-            {
-                Plugin.Log.LogWarning($"[Client] Could not trigger fade: {ex.Message}");
-            }
-        }
-
         // Pending scene load - set by HandleSceneChange, processed in Update
         private string _pendingSceneLoad = null;
-
-        private void HandleTvSync(PacketReader reader)
-        {
-            long frame = reader.GetLong();
-
-            // Only clients sync to host's TV
-            if (_steam.IsHost) return;
-
-            // Find TV if not cached
-            if (_tvVideoPlayer == null)
-            {
-                var tvControl = Object.FindObjectOfType<tvControl>();
-                if (tvControl != null && tvControl.TVVP != null)
-                {
-                    _tvVideoPlayer = tvControl.TVVP;
-                }
-                else
-                {
-                    var moviePlayer = Object.FindObjectOfType<MoviePlayerSample>();
-                    if (moviePlayer != null)
-                    {
-                        _tvVideoPlayer = moviePlayer.GetComponent<UnityEngine.Video.VideoPlayer>();
-                    }
-                }
-            }
-
-            if (_tvVideoPlayer != null)
-            {
-                // Only sync if we're more than 30 frames off (about 1 second at 30fps)
-                long diff = System.Math.Abs(_tvVideoPlayer.frame - frame);
-                if (diff > 30)
-                {
-                    _tvVideoPlayer.frame = frame;
-                }
-            }
-        }
-
-        private void HandlePaintingSync(PacketReader reader)
-        {
-            // Only clients sync from host
-            if (_steam.IsHost) return;
-
-            int tall1 = reader.GetInt();
-            int tall2 = reader.GetInt();
-            int tall3 = reader.GetInt();
-            int square1 = reader.GetInt();
-            int square2 = reader.GetInt();
-            int square3 = reader.GetInt();
-
-            // Find painting controller if not cached
-            if (_paintingControl == null)
-            {
-                _paintingControl = Object.FindObjectOfType<paintingControl>();
-            }
-
-            if (_paintingControl != null)
-            {
-                // Update painting IDs and refresh visuals
-                bool changed = false;
-
-                if (_paintingControl.intpaintingTall1 != tall1)
-                {
-                    _paintingControl.intpaintingTall1 = tall1;
-                    _paintingControl.setPaintingMatSquare(_paintingControl.paintingTall1, tall1, false, true);
-                    changed = true;
-                }
-                if (_paintingControl.intpaintingTall2 != tall2)
-                {
-                    _paintingControl.intpaintingTall2 = tall2;
-                    _paintingControl.setPaintingMatSquare(_paintingControl.paintingTall2, tall2, false, true);
-                    changed = true;
-                }
-                if (_paintingControl.intpaintingTall3 != tall3)
-                {
-                    _paintingControl.intpaintingTall3 = tall3;
-                    _paintingControl.setPaintingMatSquare(_paintingControl.paintingTall3, tall3, false, true);
-                    changed = true;
-                }
-                if (_paintingControl.intpaintingSquare1 != square1)
-                {
-                    _paintingControl.intpaintingSquare1 = square1;
-                    _paintingControl.setPaintingMatSquare(_paintingControl.paintingSquare1, square1, false, false);
-                    changed = true;
-                }
-                if (_paintingControl.intpaintingSquare2 != square2)
-                {
-                    _paintingControl.intpaintingSquare2 = square2;
-                    _paintingControl.setPaintingMatSquare(_paintingControl.paintingSquare2, square2, false, false);
-                    changed = true;
-                }
-                if (_paintingControl.intpaintingSquare3 != square3)
-                {
-                    _paintingControl.intpaintingSquare3 = square3;
-                    _paintingControl.setPaintingMatSquare(_paintingControl.paintingSquare3, square3, false, false);
-                    changed = true;
-                }
-
-                if (changed)
-                {
-                    Plugin.LogDebug($"[Client] Paintings synced from host");
-                }
-            }
-        }
 
         // Called via Harmony patch when a painting is flashed
         public void SendPaintingFlash(int paintingId)
         {
-            if (_steam == null || !_steam.IsRunning) return;
+            if (_network == null || !_network.IsRunning) return;
 
             _writer.Reset();
             _writer.Put(MpPacketType.PaintingFlash);
@@ -664,18 +496,17 @@ namespace Crawlspace2MP
         // Called when controller spawns a painting entity - sync to other player
         public void SendPaintingEntityState(paintingControl pc)
         {
-            if (_steam == null || !_steam.IsRunning || !ShouldControlMonsters) return;
+            if (_network == null || !_network.IsRunning || !ShouldControlMonsters) return;
 
-            // Get the bool states via reflection (they're private)
             var pcType = typeof(paintingControl);
-            bool tall1 = (bool)pcType.GetField("boolpaintingTall1", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(pc);
-            bool tall2 = (bool)pcType.GetField("boolpaintingTall2", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(pc);
-            bool tall3 = (bool)pcType.GetField("boolpaintingTall3", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(pc);
-            bool square1 = (bool)pcType.GetField("boolpaintingSquare1", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(pc);
-            bool square2 = (bool)pcType.GetField("boolpaintingSquare2", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(pc);
-            bool square3 = (bool)pcType.GetField("boolpaintingSquare3", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(pc);
-            int flashesRequired = (int)pcType.GetField("flashesRequired", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(pc);
-            int flashesRequiredRandom = (int)pcType.GetField("flashesRequiredRandom", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(pc);
+            bool tall1 = (bool)pcType.GameField("boolpaintingTall1").GetValue(pc);
+            bool tall2 = (bool)pcType.GameField("boolpaintingTall2").GetValue(pc);
+            bool tall3 = (bool)pcType.GameField("boolpaintingTall3").GetValue(pc);
+            bool square1 = (bool)pcType.GameField("boolpaintingSquare1").GetValue(pc);
+            bool square2 = (bool)pcType.GameField("boolpaintingSquare2").GetValue(pc);
+            bool square3 = (bool)pcType.GameField("boolpaintingSquare3").GetValue(pc);
+            int flashesRequired = (int)pcType.GameField("flashesRequired").GetValue(pc);
+            int flashesRequiredRandom = (int)pcType.GameField("flashesRequiredRandom").GetValue(pc);
 
             _writer.Reset();
             _writer.Put(MpPacketType.PaintingEntity);
@@ -724,17 +555,15 @@ namespace Crawlspace2MP
             {
                 var pcType = typeof(paintingControl);
 
-                // Set the bool states
-                pcType.GetField("boolpaintingTall1", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(_paintingControl, tall1);
-                pcType.GetField("boolpaintingTall2", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(_paintingControl, tall2);
-                pcType.GetField("boolpaintingTall3", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(_paintingControl, tall3);
-                pcType.GetField("boolpaintingSquare1", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(_paintingControl, square1);
-                pcType.GetField("boolpaintingSquare2", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(_paintingControl, square2);
-                pcType.GetField("boolpaintingSquare3", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(_paintingControl, square3);
-                pcType.GetField("flashesRequired", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(_paintingControl, flashesRequired);
-                pcType.GetField("flashesRequiredRandom", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(_paintingControl, flashesRequiredRandom);
+                pcType.GameField("boolpaintingTall1").SetValue(_paintingControl, tall1);
+                pcType.GameField("boolpaintingTall2").SetValue(_paintingControl, tall2);
+                pcType.GameField("boolpaintingTall3").SetValue(_paintingControl, tall3);
+                pcType.GameField("boolpaintingSquare1").SetValue(_paintingControl, square1);
+                pcType.GameField("boolpaintingSquare2").SetValue(_paintingControl, square2);
+                pcType.GameField("boolpaintingSquare3").SetValue(_paintingControl, square3);
+                pcType.GameField("flashesRequired").SetValue(_paintingControl, flashesRequired);
+                pcType.GameField("flashesRequiredRandom").SetValue(_paintingControl, flashesRequiredRandom);
 
-                // Update visuals - show entity version if bool is true
                 _paintingControl.setPaintingMatSquare(_paintingControl.paintingTall1, intTall1, tall1, true);
                 _paintingControl.setPaintingMatSquare(_paintingControl.paintingTall2, intTall2, tall2, true);
                 _paintingControl.setPaintingMatSquare(_paintingControl.paintingTall3, intTall3, tall3, true);
@@ -750,7 +579,7 @@ namespace Crawlspace2MP
             int count = Mathf.Clamp(reader.GetInt(), 0, 10);
             var owners = new HashSet<ulong>();
             for (int i = 0; i < count; i++) owners.Add(unchecked((ulong)reader.GetLong()));
-            if (!_steam.IsHost || !_remotePlayers.TryGetValue(peerId, out var remote) || remote.IsGhost)
+            if (!_network.IsHost || !_remotePlayers.TryGetValue(peerId, out var remote) || remote.IsGhost)
                 return;
 
             if (!_peerEntityVisibility.TryGetValue(peerId, out var report))
@@ -783,7 +612,6 @@ namespace Crawlspace2MP
                 if (_localIsGhost) RestoreGhostEntityRenderers();
                 _peerEntityVisibility.Clear();
                 _authoritativeVisibleHenryOwners.Clear();
-                _lastLocalVisibilityMask = -1;
                 _lastGhostAppliedMask = -1;
                 _lastGhostPaintingState = int.MinValue;
                 return;
@@ -795,7 +623,7 @@ namespace Crawlspace2MP
 
             int localMask = _localIsGhost ? 0 : GetLocalVisibleEntityMask();
             HashSet<ulong> localHenryOwners = _localIsGhost ? new HashSet<ulong>() : GetLocalVisibleHenryOwners();
-            if (!_steam.IsHost)
+            if (!_network.IsHost)
             {
                 _writer.Reset();
                 _writer.Put(MpPacketType.EntityVisibilityReport);
@@ -803,10 +631,9 @@ namespace Crawlspace2MP
                 _writer.Put(localHenryOwners.Count);
                 foreach (ulong ownerId in localHenryOwners) _writer.Put(unchecked((long)ownerId));
                 SendToAllPeers(false);
-                _lastLocalVisibilityMask = localMask;
             }
 
-            if (_steam.IsHost)
+            if (_network.IsHost)
             {
                 int combinedMask = localMask;
                 var combinedHenryOwners = new HashSet<ulong>(localHenryOwners);
@@ -853,17 +680,15 @@ namespace Crawlspace2MP
             if (IsEntityVisible(_sparky != null ? _sparky.gameObject : null)) mask |= VIS_SPARKY;
             if (IsEntityVisible(_jeff != null ? _jeff.gameObject : null)) mask |= VIS_JEFF;
             if (IsEntityVisible(_smile != null ? _smile.gameObject : null)) mask |= VIS_SMILE;
-            if (IsEntityVisible(_clown != null ? _clown.gameObject : null)) mask |= VIS_CLOWN;
+            if (SeesClown()) mask |= VIS_CLOWN;
 
             if (_paintingControl == null) return mask;
-            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-            var type = typeof(paintingControl);
-            if (PaintingEntityActive(_paintingControl, type, flags, "boolpaintingTall1") && IsRendererVisible(_paintingControl.paintingTall1)) mask |= VIS_PAINTING_TALL_1;
-            if (PaintingEntityActive(_paintingControl, type, flags, "boolpaintingTall2") && IsRendererVisible(_paintingControl.paintingTall2)) mask |= VIS_PAINTING_TALL_2;
-            if (PaintingEntityActive(_paintingControl, type, flags, "boolpaintingTall3") && IsRendererVisible(_paintingControl.paintingTall3)) mask |= VIS_PAINTING_TALL_3;
-            if (PaintingEntityActive(_paintingControl, type, flags, "boolpaintingSquare1") && IsRendererVisible(_paintingControl.paintingSquare1)) mask |= VIS_PAINTING_SQUARE_1;
-            if (PaintingEntityActive(_paintingControl, type, flags, "boolpaintingSquare2") && IsRendererVisible(_paintingControl.paintingSquare2)) mask |= VIS_PAINTING_SQUARE_2;
-            if (PaintingEntityActive(_paintingControl, type, flags, "boolpaintingSquare3") && IsRendererVisible(_paintingControl.paintingSquare3)) mask |= VIS_PAINTING_SQUARE_3;
+            if (PaintingEntityActive(_paintingControl, "boolpaintingTall1") && IsRendererVisible(_paintingControl.paintingTall1)) mask |= VIS_PAINTING_TALL_1;
+            if (PaintingEntityActive(_paintingControl, "boolpaintingTall2") && IsRendererVisible(_paintingControl.paintingTall2)) mask |= VIS_PAINTING_TALL_2;
+            if (PaintingEntityActive(_paintingControl, "boolpaintingTall3") && IsRendererVisible(_paintingControl.paintingTall3)) mask |= VIS_PAINTING_TALL_3;
+            if (PaintingEntityActive(_paintingControl, "boolpaintingSquare1") && IsRendererVisible(_paintingControl.paintingSquare1)) mask |= VIS_PAINTING_SQUARE_1;
+            if (PaintingEntityActive(_paintingControl, "boolpaintingSquare2") && IsRendererVisible(_paintingControl.paintingSquare2)) mask |= VIS_PAINTING_SQUARE_2;
+            if (PaintingEntityActive(_paintingControl, "boolpaintingSquare3") && IsRendererVisible(_paintingControl.paintingSquare3)) mask |= VIS_PAINTING_SQUARE_3;
             return mask;
         }
 
@@ -871,10 +696,9 @@ namespace Crawlspace2MP
         {
             var owners = new HashSet<ulong>();
             if (!_individualHenryEnabled) return owners;
-            var transport = _steam as SteamTransport;
-            if (transport == null) return owners;
-            if (IsEntityVisible(_henry != null ? _henry.gameObject : null) && transport.LocalSteamId != 0)
-                owners.Add(transport.LocalSteamId);
+            if (_network == null) return owners;
+            if (IsEntityVisible(_henry != null ? _henry.gameObject : null) && _network.LocalPlayerId != 0)
+                owners.Add(_network.LocalPlayerId);
             foreach (var kvp in _individualHenryReplicas)
                 if (IsEntityVisible(kvp.Value != null ? kvp.Value.gameObject : null)) owners.Add(kvp.Key);
             return owners;
@@ -883,17 +707,16 @@ namespace Crawlspace2MP
         private bool IsKnownHenryOwner(ulong ownerId)
         {
             if (ownerId == 0) return false;
-            var transport = _steam as SteamTransport;
-            if (transport == null) return false;
-            if (transport.LocalSteamId == ownerId) return true;
+            if (_network == null) return false;
+            if (_network.LocalPlayerId == ownerId) return true;
             foreach (int peerId in _connectedPeerIds)
-                if (transport.GetPeerSteamId(peerId) == ownerId) return true;
+                if (_network.GetPeerPlayerId(peerId) == ownerId) return true;
             return false;
         }
 
-        private static bool PaintingEntityActive(paintingControl control, Type type, System.Reflection.BindingFlags flags, string fieldName)
+        private static bool PaintingEntityActive(paintingControl control, string fieldName)
         {
-            var field = type.GetField(fieldName, flags);
+            var field = typeof(paintingControl).GameField(fieldName);
             return control != null && field != null && (bool)field.GetValue(control);
         }
 
@@ -902,6 +725,27 @@ namespace Crawlspace2MP
             if (root == null || !root.activeInHierarchy) return false;
             foreach (var renderer in GetEntityRenderers(root))
                 if (renderer != null && renderer.enabled && renderer.isVisible) return true;
+            return false;
+        }
+
+        private bool SeesClown()
+        {
+            if (_clown == null) return false;
+            return _testWatchesClown ||
+                   IsRendererVisible(_clown.c1R) || IsRendererVisible(_clown.c2R) || IsRendererVisible(_clown.c3R) ||
+                   IsRendererVisible(_clown.c4R) || IsRendererVisible(_clown.c5R) || IsRendererVisible(_clown.c6R) ||
+                   IsRendererVisible(_clown.c7R);
+        }
+
+        /// <summary>For the host: whether a living player other than the host is looking at the clown.</summary>
+        internal bool AnotherPlayerSeesClown()
+        {
+            float now = Time.realtimeSinceStartup;
+            foreach (var report in _peerEntityVisibility)
+            {
+                if ((report.Value.Mask & VIS_CLOWN) == 0 || now - report.Value.UpdatedAt > ENTITY_VISIBILITY_TIMEOUT) continue;
+                if (_remotePlayers.TryGetValue(report.Key, out var remote) && !remote.IsGhost) return true;
+            }
             return false;
         }
 
@@ -932,8 +776,7 @@ namespace Crawlspace2MP
             FindMonsters();
             if (_individualHenryEnabled)
             {
-                var transport = _steam as SteamTransport;
-                bool localHenryVisible = transport != null && visibleHenryOwners.Contains(transport.LocalSteamId);
+                bool localHenryVisible = _network != null && visibleHenryOwners.Contains(_network.LocalPlayerId);
                 ApplyEntityRendererVisibility(_henry != null ? _henry.gameObject : null, localHenryVisible);
                 foreach (var kvp in _individualHenryReplicas)
                     ApplyEntityRendererVisibility(kvp.Value != null ? kvp.Value.gameObject : null, visibleHenryOwners.Contains(kvp.Key));
@@ -987,10 +830,9 @@ namespace Crawlspace2MP
                 state = state * 31 + _paintingControl.intpaintingSquare1;
                 state = state * 31 + _paintingControl.intpaintingSquare2;
                 state = state * 31 + _paintingControl.intpaintingSquare3;
-                var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
                 foreach (string name in new[] { "boolpaintingTall1", "boolpaintingTall2", "boolpaintingTall3", "boolpaintingSquare1", "boolpaintingSquare2", "boolpaintingSquare3" })
                 {
-                    var field = typeof(paintingControl).GetField(name, flags);
+                    var field = typeof(paintingControl).GameField(name);
                     state = state * 31 + ((field != null && (bool)field.GetValue(_paintingControl)) ? 1 : 0);
                 }
                 return state;
@@ -1001,20 +843,18 @@ namespace Crawlspace2MP
         {
             if (_paintingControl == null) _paintingControl = Object.FindObjectOfType<paintingControl>();
             if (_paintingControl == null) return;
-            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-            var type = typeof(paintingControl);
-            ApplyGhostPainting(type, flags, "boolpaintingTall1", _paintingControl.paintingTall1, _paintingControl.intpaintingTall1, true, VIS_PAINTING_TALL_1, mask);
-            ApplyGhostPainting(type, flags, "boolpaintingTall2", _paintingControl.paintingTall2, _paintingControl.intpaintingTall2, true, VIS_PAINTING_TALL_2, mask);
-            ApplyGhostPainting(type, flags, "boolpaintingTall3", _paintingControl.paintingTall3, _paintingControl.intpaintingTall3, true, VIS_PAINTING_TALL_3, mask);
-            ApplyGhostPainting(type, flags, "boolpaintingSquare1", _paintingControl.paintingSquare1, _paintingControl.intpaintingSquare1, false, VIS_PAINTING_SQUARE_1, mask);
-            ApplyGhostPainting(type, flags, "boolpaintingSquare2", _paintingControl.paintingSquare2, _paintingControl.intpaintingSquare2, false, VIS_PAINTING_SQUARE_2, mask);
-            ApplyGhostPainting(type, flags, "boolpaintingSquare3", _paintingControl.paintingSquare3, _paintingControl.intpaintingSquare3, false, VIS_PAINTING_SQUARE_3, mask);
+            ApplyGhostPainting("boolpaintingTall1", _paintingControl.paintingTall1, _paintingControl.intpaintingTall1, true, VIS_PAINTING_TALL_1, mask);
+            ApplyGhostPainting("boolpaintingTall2", _paintingControl.paintingTall2, _paintingControl.intpaintingTall2, true, VIS_PAINTING_TALL_2, mask);
+            ApplyGhostPainting("boolpaintingTall3", _paintingControl.paintingTall3, _paintingControl.intpaintingTall3, true, VIS_PAINTING_TALL_3, mask);
+            ApplyGhostPainting("boolpaintingSquare1", _paintingControl.paintingSquare1, _paintingControl.intpaintingSquare1, false, VIS_PAINTING_SQUARE_1, mask);
+            ApplyGhostPainting("boolpaintingSquare2", _paintingControl.paintingSquare2, _paintingControl.intpaintingSquare2, false, VIS_PAINTING_SQUARE_2, mask);
+            ApplyGhostPainting("boolpaintingSquare3", _paintingControl.paintingSquare3, _paintingControl.intpaintingSquare3, false, VIS_PAINTING_SQUARE_3, mask);
         }
 
-        private void ApplyGhostPainting(Type type, System.Reflection.BindingFlags flags, string stateField, MeshRenderer renderer, int paintingId, bool tall, int visibilityBit, int mask)
+        private void ApplyGhostPainting(string stateField, MeshRenderer renderer, int paintingId, bool tall, int visibilityBit, int mask)
         {
             if (renderer == null) return;
-            var field = type.GetField(stateField, flags);
+            var field = typeof(paintingControl).GameField(stateField);
             bool entityActive = field != null && (bool)field.GetValue(_paintingControl);
             bool visibleToAlivePlayer = (mask & visibilityBit) != 0;
             _paintingControl.setPaintingMatSquare(renderer, paintingId, entityActive && visibleToAlivePlayer, tall);
@@ -1077,17 +917,13 @@ namespace Crawlspace2MP
             // Only the controller syncs monsters (host, or client if host died)
             if (!ShouldControlMonsters) return;
 
-            // Only sync periodically
             if (Time.time - _lastMonsterSyncTime < _monsterSyncInterval) return;
             _lastMonsterSyncTime = Time.time;
 
-            // Find monsters if not cached
             FindMonsters();
 
-            // Check if synced monsters (Henry/Harold) are near remote players
             CheckSyncedMonsterKills();
 
-            // Send monster sync data
             SendMonsterSync();
         }
 
@@ -1113,7 +949,7 @@ namespace Crawlspace2MP
 
         private void UpdateIndividualHenryMode()
         {
-            if (!_steam.IsRunning) return;
+            if (!_network.IsRunning) return;
             bool inNight = SceneManager.GetActiveScene().name.Contains("Night");
             if (!_individualHenryEnabled || !inNight)
             {
@@ -1131,8 +967,11 @@ namespace Crawlspace2MP
                 if (_henry != null)
                 {
                     if (!_henry.gameObject.activeSelf) _henry.gameObject.SetActive(true);
-                    bool ownsAi = ShouldControlMonsters && !_localIsGhost;
-                    _henry.enabled = ownsAi;
+                    // The host moves Henry even as a ghost; the Henry patches then send him after living players.
+                    // Everyone else keeps his script running too: the patches block its movement and kills there,
+                    // and what is left makes his picture flicker, hide and groan.
+                    bool ownsAi = ShouldControlMonsters;
+                    _henry.enabled = true;
                     var agent = _henry.GetComponent<NavMeshAgent>();
                     if (agent != null && agent.enabled != ownsAi)
                     {
@@ -1181,8 +1020,7 @@ namespace Crawlspace2MP
 
             if (_localIsGhost || Time.realtimeSinceStartup - _lastIndividualHenrySyncTime < INDIVIDUAL_HENRY_SYNC_INTERVAL)
                 return;
-            var transport = _steam as SteamTransport;
-            if (transport == null || transport.LocalSteamId == 0) return;
+            if (_network == null || _network.LocalPlayerId == 0) return;
             _lastIndividualHenrySyncTime = Time.realtimeSinceStartup;
             int sequence = ++_individualHenrySequence;
             bool resetting = ReadHenryBool(_henry, "resetSwitch");
@@ -1190,7 +1028,7 @@ namespace Crawlspace2MP
             int image = GetHenryImage(_henry);
             _writer.Reset();
             _writer.Put(MpPacketType.HenryState);
-            _writer.Put(unchecked((long)transport.LocalSteamId));
+            _writer.Put(unchecked((long)_network.LocalPlayerId));
             _writer.Put(sequence);
             _writer.Put(SceneManager.GetActiveScene().buildIndex);
             WriteVector3(_writer, _henry.transform.position);
@@ -1203,12 +1041,11 @@ namespace Crawlspace2MP
 
         private void EnsureIndividualHenryReplicas()
         {
-            var transport = _steam as SteamTransport;
-            if (transport == null || _henry == null) return;
+            if (_network == null || _henry == null) return;
             var expectedOwners = new HashSet<ulong>();
             foreach (var kvp in _remotePlayers)
             {
-                ulong ownerId = transport.GetPeerSteamId(kvp.Key);
+                ulong ownerId = _network.GetPeerPlayerId(kvp.Key);
                 if (ownerId == 0) continue;
                 expectedOwners.Add(ownerId);
                 if (!_individualHenryReplicas.TryGetValue(ownerId, out var replica) || replica == null)
@@ -1255,7 +1092,7 @@ namespace Crawlspace2MP
 
         private static bool ReadHenryBool(henryBrain brain, string fieldName)
         {
-            var field = typeof(henryBrain).GetField(fieldName, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var field = typeof(henryBrain).GameField(fieldName);
             return field != null && (bool)field.GetValue(brain);
         }
 
@@ -1292,48 +1129,43 @@ namespace Crawlspace2MP
 
         private void SendMonsterSync()
         {
-            // Monster sync strategy:
-            // - Smile, Jeff, Sparky: TRIGGER synced (spawn at same time), but run LOCALLY (each player has their own)
-            // - Henry, Harold, Clown: FULLY synced (same position for all players)
+            // How the monsters are shared:
+            // - Henry, Harold and the clown are the same for everyone. The host moves them.
+            // - Sparky and Jeff start at the same time for everyone, then each player has their own.
 
             _writer.Reset();
             _writer.Put(MpPacketType.MonsterSync);
             _writer.Put(++_monsterSyncSequence);
             _writer.Put(SceneManager.GetActiveScene().buildIndex);
 
-            // Sparky: only sync STATE (when to hunt/wander), position runs locally
             bool hasSparky = _sparky != null;
             _writer.Put(hasSparky);
             if (hasSparky)
             {
-                // Sync Sparky's state (1=wander, 2=hunt, 3=retreat) - triggers at same time
-                var stateField = typeof(sparkyBrain).GetField("currentState", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                // 1 = wander, 2 = hunt, 3 = retreat
+                var stateField = typeof(sparkyBrain).GameField("currentState");
                 int state = stateField != null ? (int)stateField.GetValue(_sparky) : 1;
                 _writer.Put(state);
             }
 
-            // Jeff: only sync STATE (when he appears), position runs locally
             bool hasJeff = _jeff != null;
             _writer.Put(hasJeff);
             if (hasJeff)
             {
-                // Sync Jeff's state and body visibility - triggers at same time
+                // His state and whether he is visible
                 _writer.Put(_jeff.jeffBody != null && _jeff.jeffBody.activeSelf);
-                var stateField = typeof(jeffBrain).GetField("currentState", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var stateField = typeof(jeffBrain).GameField("currentState");
                 int state = stateField != null ? (int)stateField.GetValue(_jeff) : 1;
                 _writer.Put(state);
 
-                // Sync flash count so both players need to flash
-                var flashField = typeof(jeffBrain).GetField("totalFlashes", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                // Flashes from every player count towards defeating him
+                var flashField = typeof(jeffBrain).GameField("totalFlashes");
                 int flashes = flashField != null ? (int)flashField.GetValue(_jeff) : 0;
                 _writer.Put(flashes);
             }
 
-            // Smile: FULLY INDEPENDENT - no sync needed (like Sparky)
-            // Each player's EnemyDifMaster triggers Smile locally
-            _writer.Put(false); // hasSmile = false (keep packet format compatible)
+            _writer.Put(false); // Smile is not shared. Each EnemyDifMaster starts its own; the packet keeps his place.
 
-            // Henry: FULLY synced position + rotation + state
             bool hasHenry = _henry != null && !_individualHenryEnabled;
             _writer.Put(hasHenry);
             if (hasHenry)
@@ -1341,16 +1173,15 @@ namespace Crawlspace2MP
                 WriteVector3(_writer, _henry.transform.position);
                 WriteQuaternion(_writer, _henry.transform.rotation);
 
-                var resetField = typeof(henryBrain).GetField("resetSwitch", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var resetField = typeof(henryBrain).GameField("resetSwitch");
                 bool resetSwitch = resetField != null ? (bool)resetField.GetValue(_henry) : false;
                 _writer.Put(resetSwitch);
 
-                var chaseField = typeof(henryBrain).GetField("chaseSwitch", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var chaseField = typeof(henryBrain).GameField("chaseSwitch");
                 bool chaseSwitch = chaseField != null ? (bool)chaseField.GetValue(_henry) : false;
                 _writer.Put(chaseSwitch);
             }
 
-            // Harold: FULLY synced position + rotation
             bool hasHarold = _harold != null;
             _writer.Put(hasHarold);
             if (hasHarold)
@@ -1359,7 +1190,6 @@ namespace Crawlspace2MP
                 WriteQuaternion(_writer, _harold.transform.rotation);
             }
 
-            // Clown: FULLY synced which clown is active
             bool hasClown = _clown != null;
             _writer.Put(hasClown);
             if (hasClown)
@@ -1387,10 +1217,9 @@ namespace Crawlspace2MP
         {
             if (_remotePlayers.Count == 0) return;
 
-            // Henry kill check
             if (!_individualHenryEnabled && _henry != null)
             {
-                var resetField = typeof(henryBrain).GetField("resetSwitch", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var resetField = typeof(henryBrain).GameField("resetSwitch");
                 bool resetSwitch = resetField != null ? (bool)resetField.GetValue(_henry) : false;
 
                 if (!resetSwitch)
@@ -1412,7 +1241,6 @@ namespace Crawlspace2MP
             if (_individualHenryEnabled)
                 CheckIndividualHenryKills();
 
-            // Harold kill check
             if (_harold != null)
             {
                 foreach (var kvp in _remotePlayers)
@@ -1431,8 +1259,7 @@ namespace Crawlspace2MP
 
         private void CheckIndividualHenryKills()
         {
-            var transport = _steam as SteamTransport;
-            if (transport == null) return;
+            if (_network == null) return;
             Camera camera = Camera.main;
             Vector3 localHead = camera != null ? camera.transform.position : Vector3.zero;
             bool hasLocalHead = camera != null && !_localIsGhost;
@@ -1460,7 +1287,7 @@ namespace Crawlspace2MP
                 foreach (var player in _remotePlayers)
                 {
                     if (player.Value == null || player.Value.IsGhost || player.Value.Head == null) continue;
-                    if (transport.GetPeerSteamId(player.Key) == ownerId) continue;
+                    if (_network.GetPeerPlayerId(player.Key) == ownerId) continue;
                     float distance = Vector3.Distance(player.Value.Head.transform.position, henry.transform.position);
                     if (distance < 0.6f && !IsTargetedKillCoolingDown(player.Key))
                     {
@@ -1471,7 +1298,7 @@ namespace Crawlspace2MP
 
                 // Remote Henry replicas have no local collision authority, so the
                 // host must also apply their attacks against its own player.
-                if (hasLocalHead && ownerId != transport.LocalSteamId &&
+                if (hasLocalHead && ownerId != _network.LocalPlayerId &&
                     !IsTargetedKillCoolingDown(-1) &&
                     Vector3.Distance(localHead, henry.transform.position) < 0.6f)
                 {
@@ -1485,13 +1312,13 @@ namespace Crawlspace2MP
 
         private void SendTargetedKillTo(int peerId, int deathType)
         {
-            if (_steam == null || !_steam.IsRunning) return;
+            if (_network == null || !_network.IsRunning) return;
 
             _writer.Reset();
             _writer.Put(MpPacketType.TargetedKill);
             _writer.Put(deathType);
             byte[] data = _writer.GetBytes();
-            _steam.SendTo(peerId, data, true);
+            _network.SendTo(peerId, data, true);
             _targetedKillCooldowns[peerId] = Time.time;
         }
 
@@ -1521,13 +1348,11 @@ namespace Crawlspace2MP
 
         public void SendJeffFlash()
         {
-            if (_steam == null || !_steam.IsRunning) return;
+            if (_network == null || !_network.IsRunning) return;
 
             _writer.Reset();
             _writer.Put(MpPacketType.JeffFlash);
             SendToAllPeers(true);
         }
-
-
     }
 }

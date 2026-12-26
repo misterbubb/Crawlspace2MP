@@ -1,3 +1,5 @@
+// Log and glyph polish for the PC build only.
+#if !QUEST
 using System;
 using HarmonyLib;
 using TMPro;
@@ -31,3 +33,4 @@ namespace Crawlspace2MP
         }
     }
 }
+#endif

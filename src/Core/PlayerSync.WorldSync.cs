@@ -1,12 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Steamworks;
 using UnityEngine;
-using UnityEngine.AI;
 using UnityEngine.SceneManagement;
-using UnityEngine.Video;
-using GorillaLocomotion;
 using TMPro;
 using Object = UnityEngine.Object;
 
@@ -18,7 +14,7 @@ namespace Crawlspace2MP
         {
             if (_leaveDoor == null)
                 _leaveDoor = Object.FindObjectOfType<LeaveDoorControl>();
-            if (_leaveDoor == null || !_steam.IsRunning || _leaveDoor.doorLeaveRequiredTime <= 0)
+            if (_leaveDoor == null || !_network.IsRunning || _leaveDoor.doorLeaveRequiredTime <= 0)
                 return;
 
             int requiredTime = _leaveDoor.doorLeaveRequiredTime;
@@ -27,10 +23,15 @@ namespace Crawlspace2MP
             bool puzzlesComplete = PuzzleMaster.totalCompletedPuzzles == PuzzleMaster.requiredPuzzles;
             bool localCharging = !_localIsGhost && puzzlesComplete &&
                 BackpackControl.batteryLocationID == 100 && BackpackControl.batteryCharge >= 0.1f;
+#if !QUEST
+            // Nobody is there to carry the test PC's battery, so it charges its share once someone else starts.
+            if (TestMode.StandIn && !_localIsGhost && puzzlesComplete && _remoteExitContributions.Values.Any(c => c > 0))
+                localCharging = true;
+#endif
             if (localCharging && _localExitContribution < requiredTime)
                 _localExitContribution++;
 
-            if (_steam.IsHost)
+            if (_network.IsHost)
             {
                 UpdateExitDoorNetworkState(_leaveDoor, forceBroadcast: false);
                 return;
@@ -80,7 +81,7 @@ namespace Crawlspace2MP
 
         private void UpdateExitDoorNetworkState(LeaveDoorControl door, bool forceBroadcast)
         {
-            if (!_steam.IsHost || door == null) return;
+            if (!_network.IsHost || door == null) return;
             int alive = CountAliveExitPlayers();
             int shareRequired = alive > 0 ? Mathf.CeilToInt((float)door.doorLeaveRequiredTime / alive) : door.doorLeaveRequiredTime;
             int sharedCharge = 0;
@@ -122,13 +123,13 @@ namespace Crawlspace2MP
         {
             foreach (int peerId in _connectedPeerIds)
             {
-                if (!_steam.IsPeerHost(peerId)) continue;
+                if (!_network.IsPeerHost(peerId)) continue;
                 _writer.Reset();
                 _writer.Put(MpPacketType.ExitDoorProgress);
                 _writer.Put(false); // Client contribution update
                 _writer.Put(SceneManager.GetActiveScene().buildIndex);
                 _writer.Put(contribution);
-                _steam.SendTo(peerId, _writer.GetBytes(), true);
+                _network.SendTo(peerId, _writer.GetBytes(), true);
                 return;
             }
         }
@@ -145,6 +146,8 @@ namespace Crawlspace2MP
             _writer.Put(_sharedExitContribution);
             SendToAllPeers(true);
         }
+
+        private string _lastExitStatus;
 
         public void UpdateExitDoorVisual(LeaveDoorControl door)
         {
@@ -172,7 +175,7 @@ namespace Crawlspace2MP
             if (door.greenIcon != null) door.greenIcon.SetActive(teamComplete);
             if (door.redIcon != null) door.redIcon.SetActive(!teamComplete);
 
-            var loadingLock = typeof(LeaveDoorControl).GetField("loadingBarLock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var loadingLock = typeof(LeaveDoorControl).GameField("loadingBarLock");
             loadingLock?.SetValue(door, _localExitContribution > 0);
 
             string status = _localIsGhost
@@ -181,7 +184,7 @@ namespace Crawlspace2MP
                     ? teamComplete ? "TEAM CHARGE DONE" : $"TEAM CHARGE {Mathf.RoundToInt(fill * 100f)}%"
                     : shareComplete ? $"SHARE DONE • {ready}/{alive} READY"
                     : $"SHARE {Mathf.RoundToInt(fill * 100f)}% • {ready}/{alive} READY";
-            var puzzleCountField = typeof(LeaveDoorControl).GetField("puzzleCount", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+            var puzzleCountField = typeof(LeaveDoorControl).GameField("puzzleCount");
             object puzzleCount = puzzleCountField?.GetValue(door);
             if (puzzleCount != null)
             {
@@ -204,7 +207,7 @@ namespace Crawlspace2MP
                             tmpLabel.overflowMode = TextOverflowModes.Truncate;
                             tmpLabel.alignment = TextAlignmentOptions.Center;
                         }
-                        Plugin.LogDebug($"[Exit] Fitted team-charge label to the door panel (fontSize={tmpLabel?.fontSize}, rect={(labelComponent.transform as RectTransform)?.rect.size})");
+                        Plugin.LogDebug($"[Exit] Fitted team-charge label to the door panel (fontSize={tmpLabel?.fontSize}, rect={labelComponent.GetComponent<RectTransform>()?.rect.size})");
                     }
                     // Move the existing label out from the panel toward the local
                     // viewer. A local +Z offset can point into the door on some scenes.
@@ -219,6 +222,11 @@ namespace Crawlspace2MP
                     Vector3 outward = labelTransform.forward;
                     if (Vector3.Dot(outward, toViewer) < 0f) outward = -outward;
                     labelTransform.position = originalWorldPosition + outward.normalized * 0.18f;
+                }
+                if (status != _lastExitStatus)
+                {
+                    _lastExitStatus = status;
+                    Plugin.LogDebug($"[Exit] {status} (needed={shareRequired}, mine={_localExitContribution}, open={teamComplete})");
                 }
                 var textProperty = puzzleCount.GetType().GetProperty("text");
                 textProperty?.SetValue(puzzleCount, status);
@@ -241,7 +249,7 @@ namespace Crawlspace2MP
 
         public void SendPuzzleComplete(int puzzleID)
         {
-            if (_steam == null || !_steam.IsRunning) return;
+            if (_network == null || !_network.IsRunning) return;
 
             _writer.Reset();
             _writer.Put(MpPacketType.PuzzleComplete);
@@ -258,36 +266,30 @@ namespace Crawlspace2MP
 
             Plugin.LogDebug($"[Puzzle] Received puzzle complete: puzzleID={puzzleID}, remoteTotal={remoteTotalCompleted}, localTotal={PuzzleMaster.totalCompletedPuzzles}");
 
-            // Check if we've already marked this puzzle as complete
+            // Already counted
             if (_completedPuzzleIDs.Contains(puzzleID))
             {
                 Plugin.LogDebug($"[Puzzle] Puzzle {puzzleID} already marked complete, skipping");
                 return;
             }
 
-            // If the local player currently has their battery in this puzzle,
-            // don't force-complete it — let them finish their own attempt.
-            // The puzzle will be marked complete when THEY call onWin().
-            // We still track it so we don't double-count later.
+            // Count it, but leave the board to a player who has their own battery in it.
+            // Their onWin() then finishes the puzzle without counting it again.
             bool localBatteryHere = puzzleID == BackpackControl.batteryLocationID && BackpackControl.batteryCharge > 0f;
             if (localBatteryHere)
             {
                 Plugin.LogDebug($"[Puzzle] Local battery is in puzzle {puzzleID} — skipping remote completion (local player is solving it)");
-                // Don't add to _completedPuzzleIDs — let the local onWin handle it
-                // But DO increment the counter since the remote player legitimately completed it
                 PuzzleMaster.totalCompletedPuzzles++;
                 _completedPuzzleIDs.Add(puzzleID);
                 return;
             }
 
-            // Mark this puzzle as completed
             _completedPuzzleIDs.Add(puzzleID);
 
-            // Increment our local counter (don't just set it to remote value - that causes race conditions!)
+            // Count up instead of copying the other player's total, which may be out of date
             PuzzleMaster.totalCompletedPuzzles++;
             Plugin.LogDebug($"[Puzzle] Incremented local total to {PuzzleMaster.totalCompletedPuzzles}");
 
-            // Find the puzzle controller with this ID and mark it complete
             if (_puzzleMaster == null)
             {
                 _puzzleMaster = Object.FindObjectOfType<PuzzleMaster>();
@@ -306,17 +308,14 @@ namespace Crawlspace2MP
                     if (controller != null && controller.thisPuzzleID == puzzleID)
                     {
                         var pcType = typeof(PuzzleController);
-                        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-                        var completedField = pcType.GetField("puzzleHasCompleted", flags);
+                        var completedField = pcType.GameField("puzzleHasCompleted");
                         completedField.SetValue(controller, true);
 
-                        // Reset totalCompletions so if someone puts battery in this
-                        // puzzle later, it won't auto-win from stale completion count
-                        var totalCompField = pcType.GetField("totalCompletions", flags);
+                        // Without this, a battery placed here later would win at once
+                        var totalCompField = pcType.GameField("totalCompletions");
                         if (totalCompField != null)
                             totalCompField.SetValue(controller, 0);
 
-                        // Clear the board so it doesn't show stale blocks
                         for (int i = 0; i < controller.cubeList.Length; i++)
                             controller.cubeList[i].setThisID(0);
 
@@ -324,7 +323,6 @@ namespace Crawlspace2MP
                             controller.fanspin.isOn = true;
                         controller.thisMapIndicator?.SetActive(true);
 
-                        // Play win audio
                         controller.winAudio?.Play();
 
                         Plugin.LogDebug($"Marked puzzle {puzzleID} as complete (board cleared)");
@@ -334,19 +332,13 @@ namespace Crawlspace2MP
             }
         }
 
-        // NOTE: Puzzle block visual sync has been DISABLED
-        // Each player solves puzzles independently - only completion is synced
-        // This prevents buggy visual sync where shapes appear in wrong positions
-
-        // Flag kept for backwards compatibility (in case old clients send this packet)
         private bool _isReceivingPuzzleBlock = false;
         public bool IsReceivingPuzzleBlock => _isReceivingPuzzleBlock;
 
-        // Puzzle block visual sync - sends individual block state changes so the other player
-        // can see puzzle progress in real-time
+        // Shows the other players how a puzzle is coming along, block by block
         public void SendPuzzleBlock(int puzzleID, int blockNumber, int blockIDValue)
         {
-            if (_steam == null || !_steam.IsRunning) return;
+            if (_network == null || !_network.IsRunning) return;
 
             _writer.Reset();
             _writer.Put(MpPacketType.PuzzleBlock);
@@ -356,14 +348,12 @@ namespace Crawlspace2MP
             SendToAllPeers(true);
         }
 
-        // DISABLED: Ignore incoming puzzle block packets (from old clients)
         private void HandlePuzzleBlock(PacketReader reader)
         {
             int puzzleID = reader.GetInt();
             int blockNumber = reader.GetInt();
             int blockIDValue = reader.GetInt();
 
-            // Apply visual-only block state on the matching puzzle
             if (_puzzleMaster == null)
             {
                 _puzzleMaster = Object.FindObjectOfType<PuzzleMaster>();
@@ -385,19 +375,22 @@ namespace Crawlspace2MP
                         _isReceivingPuzzleBlock = true;
                         controller.cubeList[blockNumber].setThisID(blockIDValue);
                         _isReceivingPuzzleBlock = false;
+#if QUEST
+                        PuzzleBlockWatcher.RemoteChange(controller, blockNumber, blockIDValue);
+#endif
                     }
                     break;
                 }
             }
         }
 
-        // Clown nose honk sync
+        // Clown nose
         private bool _isReceivingHonk = false;
         public bool IsReceivingHonk => _isReceivingHonk;
 
         public void SendClownHonk()
         {
-            if (_steam == null || !_steam.IsRunning) return;
+            if (_network == null || !_network.IsRunning) return;
 
             _writer.Reset();
             _writer.Put(MpPacketType.ClownHonk);
@@ -406,7 +399,6 @@ namespace Crawlspace2MP
 
         private void HandleClownHonk(PacketReader reader)
         {
-            // Find clown nose and play honk
             var clownNose = Object.FindObjectOfType<clownNose>();
             if (clownNose != null && clownNose.honkSound != null)
             {
@@ -416,12 +408,12 @@ namespace Crawlspace2MP
             }
         }
 
-        // Clown state sync (which clown is visible)
+        // Where the clown sits
         private clownRandom _clownRandom;
 
         public void SendClownState(clownRandom clown)
         {
-            if (_steam == null || !_steam.IsRunning || !ShouldControlMonsters) return;
+            if (_network == null || !_network.IsRunning || !ShouldControlMonsters) return;
 
             _writer.Reset();
             _writer.Put(MpPacketType.ClownState);
@@ -438,7 +430,7 @@ namespace Crawlspace2MP
 
         public void SendClownAttack()
         {
-            if (_steam == null || !_steam.IsRunning || !ShouldControlMonsters) return;
+            if (_network == null || !_network.IsRunning || !ShouldControlMonsters) return;
 
             _writer.Reset();
             _writer.Put(MpPacketType.ClownAttack);
@@ -469,6 +461,7 @@ namespace Crawlspace2MP
                 _clownRandom.clown5.SetActive(c5);
                 _clownRandom.clown6.SetActive(c6);
                 _clownRandom.clown7.SetActive(c7);
+                ClownUpdatePatch.EndAttack(_clownRandom);
             }
         }
 
@@ -481,26 +474,6 @@ namespace Crawlspace2MP
 
             if (_clownRandom != null)
             {
-                // Check if the client can currently see any clown - if so, don't start the attack yet
-                // In the base game, the clown can't attack while being looked at
-                bool canSeeClown = false;
-                if (_clownRandom.c1R != null && _clownRandom.c1R.isVisible) canSeeClown = true;
-                if (_clownRandom.c2R != null && _clownRandom.c2R.isVisible) canSeeClown = true;
-                if (_clownRandom.c3R != null && _clownRandom.c3R.isVisible) canSeeClown = true;
-                if (_clownRandom.c4R != null && _clownRandom.c4R.isVisible) canSeeClown = true;
-                if (_clownRandom.c5R != null && _clownRandom.c5R.isVisible) canSeeClown = true;
-                if (_clownRandom.c6R != null && _clownRandom.c6R.isVisible) canSeeClown = true;
-                if (_clownRandom.c7R != null && _clownRandom.c7R.isVisible) canSeeClown = true;
-
-                if (canSeeClown)
-                {
-                    // Client is looking at the clown - ignore this attack
-                    // The host will keep re-checking and send another attack when appropriate
-                    Plugin.LogDebug("[Client] Ignoring clown attack - client can see the clown");
-                    return;
-                }
-
-                // Hide all clowns (attack mode)
                 _clownRandom.clown1.SetActive(false);
                 _clownRandom.clown2.SetActive(false);
                 _clownRandom.clown3.SetActive(false);
@@ -509,32 +482,18 @@ namespace Crawlspace2MP
                 _clownRandom.clown6.SetActive(false);
                 _clownRandom.clown7.SetActive(false);
 
-                // Set attacking state via reflection
-                var attackField = typeof(clownRandom).GetField("clownAttackingSwitch", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var attackField = typeof(clownRandom).GameField("clownAttackingSwitch");
                 attackField?.SetValue(_clownRandom, true);
             }
         }
 
-        // Smile trigger sync
-        public void SendSmileTrigger(Vector3 position)
-        {
-            // DEPRECATED: Smile is now fully independent per player - no sync needed
-        }
-
-        private void HandleSmileTrigger(PacketReader reader)
-        {
-            // DEPRECATED: Smile is now fully independent per player
-            // Just read the data to advance the reader (backward compatibility)
-            ReadVector3(reader);
-        }
-
-        // Vent/crawl sound sync
+        // Vent and crawl sounds
         private bool _isReceivingVentSound = false;
         public bool IsReceivingVentSound => _isReceivingVentSound;
 
         public void SendVentSound(Vector3 position, int soundIndex)
         {
-            if (_steam == null || !_steam.IsRunning) return;
+            if (_network == null || !_network.IsRunning) return;
 
             _writer.Reset();
             _writer.Put(MpPacketType.VentSound);
@@ -545,12 +504,12 @@ namespace Crawlspace2MP
 
         public void SendCrawlSound(Vector3 position, bool inMainRoom)
         {
-            if (_steam == null || !_steam.IsRunning) return;
+            if (_network == null || !_network.IsRunning) return;
 
             _writer.Reset();
             _writer.Put(MpPacketType.VentSound);
             WriteVector3(_writer, position);
-            _writer.Put(2); // soundType 2 = crawl sound with room info
+            _writer.Put(2); // 2 = crawling, with room info
             _writer.Put(inMainRoom);
             SendToAllPeers(true);
         }
@@ -564,7 +523,7 @@ namespace Crawlspace2MP
 
             if (soundType == 0)
             {
-                // Vent ambient sound - spawn the sound prefab at the received position
+                // Ambient vent sound at the received position
                 var ventPlayer = Object.FindObjectOfType<ventSoundPlayer>();
                 if (ventPlayer != null && ventPlayer.soundPrefab != null)
                 {
@@ -574,7 +533,7 @@ namespace Crawlspace2MP
             }
             else if (soundType == 1)
             {
-                // Legacy crawl sound (no room info) - play vent crawl sounds
+                // Crawl sound without room info
                 PlayRemoteCrawlSound(position, false);
             }
             else if (soundType == 2)
@@ -622,61 +581,15 @@ namespace Crawlspace2MP
             Object.Destroy(tempGO, source.clip.length + 0.1f);
         }
 
-        private void HandleFlashlightUpdate(int peerId, PacketReader reader)
-        {
-            bool isOn = reader.GetBool();
+        // --- Death and ghosts ---
 
-            if (_remotePlayers.TryGetValue(peerId, out var remote))
-            {
-                remote.SetFlashlightState(isOn);
-            }
-        }
-
-        private void HandlePositionUpdate(int peerId, PacketReader reader)
-        {
-            if (!_remotePlayers.TryGetValue(peerId, out var remote))
-            {
-                Plugin.Log.LogWarning($"No remote player for peer {peerId}");
-                return;
-            }
-
-            bool isStanding = reader.GetBool();
-
-            var bodyPos = ReadVector3(reader);
-            var bodyRot = ReadQuaternion(reader);
-            var headPos = ReadVector3(reader);
-            var headRot = ReadQuaternion(reader);
-            var leftHandPos = ReadVector3(reader);
-            var leftHandRot = ReadQuaternion(reader);
-            var rightHandPos = ReadVector3(reader);
-            var rightHandRot = ReadQuaternion(reader);
-
-            // Read hand poses (grip and trigger values)
-            float leftGrip = reader.GetFloat();
-            float leftTrigger = reader.GetFloat();
-            float rightGrip = reader.GetFloat();
-            float rightTrigger = reader.GetFloat();
-
-            // Log every ~5 seconds
-            if (_updateCount % 150 == 0)
-            {
-                Plugin.LogDebug($"[Recv] peer {peerId}: head={headPos}");
-            }
-
-            remote.SetTargets(isStanding, bodyPos, bodyRot, headPos, headRot,
-                              leftHandPos, leftHandRot, rightHandPos, rightHandRot,
-                              leftGrip, leftTrigger, rightGrip, rightTrigger);
-        }
-
-        // ==================== DEATH / GHOST SYSTEM ====================
-
-        // Capture spawn point when first entering a level (before any movement)
+        // Where the player stands when the level starts
         public void CaptureSpawnPoint()
         {
             if (_spawnPointCaptured) return;
 
-            // Only capture after the player has stood up (debugSwitch = true in MoveTypeController)
-            // onEnterRoom lifts the player after 3.25s — we need to wait for that
+            // onEnterRoom lifts the player after 3.25 s, and debugSwitch
+            // turns true then. Before that the height is wrong.
             var mtc = Object.FindObjectOfType<MoveTypeController>();
             if (mtc != null && mtc.debugSwitch && mtc.playerObj != null)
             {
@@ -689,11 +602,12 @@ namespace Crawlspace2MP
         // Send death notification to other players (for UI display)
         public void SendDeathGhost(bool isGhost, int deathType)
         {
-            Plugin.LogDebug($"[Death] SendDeathGhost called: isGhost={isGhost}, deathType={deathType}, steamRunning={_steam?.IsRunning}, localIsGhost={_localIsGhost}, debugForce={DebugForceGhostOnDeath}");
+            Plugin.LogDebug($"[Death] SendDeathGhost called: isGhost={isGhost}, deathType={deathType}, inSession={_network?.IsRunning}, localIsGhost={_localIsGhost}");
 
-            if (_steam == null || !_steam.IsRunning)
+            if (TestMode.Immortal && isGhost) return;
+            if (_network == null || !_network.IsRunning)
             {
-                Plugin.LogDebug("[Death] Steam not running, skipping send");
+                Plugin.LogDebug("[Death] Not connected, skipping send");
                 return;
             }
 
@@ -722,8 +636,6 @@ namespace Crawlspace2MP
             }
         }
 
-        public bool DebugForceGhostOnDeath = false;
-
         /// <summary>
         /// Called when local player dies - becomes a ghost and reloads the scene
         /// </summary>
@@ -731,7 +643,7 @@ namespace Crawlspace2MP
         {
             string currentScene = SceneManager.GetActiveScene().name;
 
-            Plugin.LogDebug($"[Ghost] BecomeGhost: scene={currentScene}, alreadyGhost={_localIsGhost}, debugForce={DebugForceGhostOnDeath}, remotePlayers={_remotePlayers.Count}");
+            Plugin.LogDebug($"[Ghost] BecomeGhost: scene={currentScene}, alreadyGhost={_localIsGhost}, remotePlayers={_remotePlayers.Count}");
 
             if (!currentScene.Contains("Night"))
             {
@@ -739,19 +651,8 @@ namespace Crawlspace2MP
                 return;
             }
 
-            // Check if partner is still alive (skip check if debug flag is set)
-            bool partnerAlive = DebugForceGhostOnDeath;
-            if (!partnerAlive)
-            {
-                foreach (var kvp in _remotePlayers)
-                {
-                    if (!kvp.Value.IsGhost)
-                    {
-                        partnerAlive = true;
-                        break;
-                    }
-                }
-            }
+            // Is anyone else still alive?
+            bool partnerAlive = _remotePlayers.Values.Any(remote => !remote.IsGhost);
 
             Plugin.LogDebug($"[Ghost] partnerAlive={partnerAlive}");
 
@@ -768,71 +669,16 @@ namespace Crawlspace2MP
             Plugin.LogDebug($"[Ghost] Partner alive - becoming ghost in {currentScene}");
             _localIsGhost = true;
             _localExitContribution = 0;
-            DebugForceGhostOnDeath = false; // Clear debug flag after use
 
-            // Clear local battery state — ghost has no battery
+            // A ghost has no battery
             BackpackControl.batteryLocationID = 0;
             BackpackControl.batteryCharge = 0f;
             BackpackControl.batteryIsInBackpack = false;
 
-            // Set flag so GhostSceneInterceptPatch catches the death coroutine's LoadScene("Home")
-            // and re-enables the world without reloading the scene
+            // Lets GhostSceneInterceptPatch catch the LoadScene("Home") at the end of the death
+            // coroutine and bring the world back without loading a scene
             IsGhostSceneReload = true;
         }
-
-        /// <summary>
-        /// Called by the scene load interceptor to reload the current Night scene as ghost
-        /// </summary>
-        public void ReloadSceneAsGhost()
-        {
-            if (string.IsNullOrEmpty(_ghostSceneToReload))
-            {
-                Plugin.Log.LogWarning("[Ghost] ReloadSceneAsGhost called but no scene to reload!");
-                return;
-            }
-
-            // Save puzzle state BEFORE reloading — PuzzleMaster.Start() will reset everything
-            SavePuzzleStateForGhost();
-
-            Plugin.LogDebug($"[Ghost] ReloadSceneAsGhost - Loading: {_ghostSceneToReload}");
-            IsLoadingFromSync = true; // Prevent sync loop
-            SceneManager.LoadScene(_ghostSceneToReload);
-        }
-
-        /// <summary>
-        /// Called after scene loads when we're a ghost - teleport to partner
-        /// </summary>
-        public void HandleGhostSceneLoaded()
-        {
-            if (!_localIsGhost || !_pendingGhostTeleport) return;
-
-            _pendingGhostTeleport = false;
-            IsGhostSceneReload = false;
-
-            Plugin.LogDebug("[Ghost] Scene loaded as ghost, teleporting to partner");
-
-            // Re-send ghost state so remote players know we're a ghost
-            // (they recreate their RemotePlayer objects on scene load)
-            _writer.Reset();
-            _writer.Put(MpPacketType.DeathGhost);
-            _writer.Put(true); // isGhost
-            _writer.Put(0); // deathType (0 = ghost respawn)
-            SendToAllPeers(true);
-
-            // Create ghost vision light so the ghost can see without a flashlight
-            CreateGhostVision();
-
-            // Schedule puzzle state restore — needs to happen after PuzzleMaster.Start() runs
-            // We use a frame delay so Start() has already executed by the time we restore
-            _pendingGhostPuzzleRestore = true;
-            _ghostPuzzleRestoreFrames = 2; // Wait 2 frames to be safe
-
-            // Teleport to partner's position after a short delay (let scene initialize)
-            _ghostTeleportDelay = 1.0f;
-        }
-
-        private bool _pendingGhostPuzzleRestore = false;
-        private int _ghostPuzzleRestoreFrames = 0;
 
         private GameObject _ghostVisionLight;
 
@@ -842,14 +688,12 @@ namespace Crawlspace2MP
         /// </summary>
         private void CreateGhostVision()
         {
-            // Destroy old one if exists
             if (_ghostVisionLight != null)
             {
                 Object.Destroy(_ghostVisionLight);
                 _ghostVisionLight = null;
             }
 
-            // Find the camera/head to attach to
             Camera cam = Camera.main;
             if (cam == null) cam = Object.FindObjectOfType<Camera>();
             if (cam == null)
@@ -894,7 +738,6 @@ namespace Crawlspace2MP
         {
             Plugin.LogDebug($"[Ghost] TeleportToPartner called, setting delay=2.5s, spawnCaptured={_spawnPointCaptured}, spawnPoint={_levelSpawnPoint}");
             _ghostTeleportDelay = 2.5f;
-            _pendingGhostTeleport = false;
 
             // Create ghost vision light so the ghost can see
             CreateGhostVision();
@@ -917,18 +760,15 @@ namespace Crawlspace2MP
             _ghostTeleportDelay -= Time.deltaTime;
             if (_ghostTeleportDelay > 0f) return;
 
-            // Check if the player was standing (in the main room) — no teleport needed
+            // Standing means in the main room, where no teleport is needed
             var mtc = Object.FindObjectOfType<MoveTypeController>();
             if (mtc != null && mtc.debugSwitch)
             {
-                // Player was standing — they're already in a valid position (main room)
-                // Just make sure they stay in standing mode
                 Plugin.LogDebug("[Ghost] Player was standing when died — no teleport needed");
                 return;
             }
 
-            // Player was crawling (in vents) — teleport to spawn point in main room
-            // Force standing mode first
+            // Crawling means in the vents: stand up at the spawn point in the main room
             if (mtc != null)
             {
                 mtc.debugSwitch = true;
@@ -936,8 +776,8 @@ namespace Crawlspace2MP
                 if (mtc.cmpb != null) mtc.cmpb.moveSpeed = mtc.standingSpeed;
             }
 
-            var gorillaPlayer = _gorillaPlayer ?? GorillaLocomotion.Player.Instance
-                ?? Object.FindObjectOfType<GorillaLocomotion.Player>();
+            var gorillaPlayer = _gorillaPlayer ?? GorillaPlayer.Instance
+                ?? Object.FindObjectOfType<GorillaPlayer>();
             if (gorillaPlayer != null) gorillaPlayer.maxArmLength = 0f;
 
             Vector3 targetPos = _levelSpawnPoint;
@@ -955,8 +795,8 @@ namespace Crawlspace2MP
                 }
             }
 
-            // Force Y to 0 (floor level) — the spawn point Y includes standing offset
-            // which causes clipping when combined with VR head tracking
+            // Use the floor. The spawn point includes the standing height, and head tracking
+            // would add it a second time
             targetPos.y = 0f;
 
             Plugin.LogDebug($"[Ghost] Teleporting to {(_spawnPointCaptured ? "spawn" : "partner")} at floor level: {targetPos}");
@@ -968,16 +808,14 @@ namespace Crawlspace2MP
         /// </summary>
         private void TeleportLocalPlayer(Vector3 position)
         {
-            // Find GorillaPlayer fresh — the cached _gorillaPlayer may be null
-            var gorillaPlayer = _gorillaPlayer ?? GorillaLocomotion.Player.Instance;
+            // Looked up again, because _gorillaPlayer may be null here
+            var gorillaPlayer = _gorillaPlayer ?? GorillaPlayer.Instance;
             if (gorillaPlayer == null)
-                gorillaPlayer = Object.FindObjectOfType<GorillaLocomotion.Player>();
+                gorillaPlayer = Object.FindObjectOfType<GorillaPlayer>();
 
             if (gorillaPlayer != null)
             {
-                // Get and reset the rigidbody
-                var rbField = typeof(GorillaLocomotion.Player).GetField("playerRigidBody",
-                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var rbField = typeof(GorillaPlayer).GameField("playerRigidBody");
                 var rb = rbField?.GetValue(gorillaPlayer) as Rigidbody;
 
                 if (rb != null)
@@ -990,24 +828,23 @@ namespace Crawlspace2MP
 
                 gorillaPlayer.transform.position = position;
 
-                // Also reset last positions so locomotion doesn't calculate huge deltas
-                var lastLeftField = typeof(GorillaLocomotion.Player).GetField("lastLeftHandPosition", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                var lastRightField = typeof(GorillaLocomotion.Player).GetField("lastRightHandPosition", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                var lastHeadField = typeof(GorillaLocomotion.Player).GetField("lastHeadPosition", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                // Otherwise the locomotion sees one huge step
+                var lastLeftField = typeof(GorillaPlayer).GameField("lastLeftHandPosition");
+                var lastRightField = typeof(GorillaPlayer).GameField("lastRightHandPosition");
+                var lastHeadField = typeof(GorillaPlayer).GameField("lastHeadPosition");
 
                 if (lastLeftField != null && gorillaPlayer.leftHandTransform != null)
                     lastLeftField.SetValue(gorillaPlayer, gorillaPlayer.leftHandTransform.position);
                 if (lastRightField != null && gorillaPlayer.rightHandTransform != null)
                     lastRightField.SetValue(gorillaPlayer, gorillaPlayer.rightHandTransform.position);
 
-                var headColliderField = typeof(GorillaLocomotion.Player).GetField("headCollider", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                var headColliderField = typeof(GorillaPlayer).GameField("headCollider");
                 if (lastHeadField != null && headColliderField != null)
                 {
                     var hc = headColliderField.GetValue(gorillaPlayer) as SphereCollider;
                     if (hc != null) lastHeadField.SetValue(gorillaPlayer, hc.transform.position);
                 }
 
-                // Update cache
                 _gorillaPlayer = gorillaPlayer;
 
                 Plugin.LogDebug($"[Ghost] Teleported GorillaPlayer to {position}, rb.position={rb?.position}");
@@ -1025,19 +862,14 @@ namespace Crawlspace2MP
             bool wasGhost = _localIsGhost;
             _localIsGhost = false;
             RestoreGhostEntityRenderers();
-            _pendingGhostTeleport = false;
             _pendingHomeLoad = false;
             _pendingHomeLoadTimer = 0f;
-            _ghostSceneToReload = null;
             _ghostTeleportDelay = 0f;
-            _pendingGhostPuzzleRestore = false;
-            _ghostPuzzleRestoreFrames = 0;
-            _savedGhostPuzzleState = null;
             IsGhostSceneReload = false;
             DestroyGhostVision();
 
-            // IMPORTANT: Tell remote players we're no longer a ghost
-            if (wasGhost && _steam != null && _steam.IsRunning)
+            // Tell the others that this player is alive again
+            if (wasGhost && _network != null && _network.IsRunning)
             {
                 _writer.Reset();
                 _writer.Put(MpPacketType.DeathGhost);
@@ -1048,8 +880,6 @@ namespace Crawlspace2MP
 
             Plugin.LogDebug("[Ghost] Ghost state reset");
         }
-
-        // NOTE: HandleDeathGhost was removed - it was dead code (HandleDeathGhostPacket is the active handler)
 
         #region Version Check
 
@@ -1065,7 +895,7 @@ namespace Crawlspace2MP
                 _writer.Put(modes[i].Id);
                 _writer.Put(modes[i].ProtocolVersion);
             }
-            _steam.SendTo(peerId, _writer.GetBytes(), true);
+            _network.SendTo(peerId, _writer.GetBytes(), true);
             if (isRetry)
                 Plugin.LogDebug($"Retrying version handshake with peer {peerId}");
             else
@@ -1103,12 +933,11 @@ namespace Crawlspace2MP
             if (theirVersion != PluginInfo.PLUGIN_VERSION)
             {
                 Plugin.Log.LogWarning($"VERSION MISMATCH! Peer {peerId} has {theirVersion}, we have {PluginInfo.PLUGIN_VERSION}");
-                OnVersionMismatch?.Invoke(peerId, theirVersion);
             }
             else
             {
                 _targetedKillCooldowns.Remove(peerId);
-                if (_steam.IsHost)
+                if (_network.IsHost)
                 {
                     if (_activeGameModeId != GameModeRegistry.StandardId &&
                         _activeGameModeId != GameModeRegistry.GauntletId &&
@@ -1140,7 +969,7 @@ namespace Crawlspace2MP
                 _writer.Reset();
                 _writer.Put(MpPacketType.Ping);
                 _writer.Put(sendTime);
-                _steam.SendTo(peerId, _writer.GetBytes(), false);  // Unreliable for speed
+                _network.SendTo(peerId, _writer.GetBytes(), false);  // Unreliable for speed
             }
         }
 
@@ -1152,7 +981,7 @@ namespace Crawlspace2MP
             _writer.Reset();
             _writer.Put(MpPacketType.Pong);
             _writer.Put(theirTime);
-            _steam.SendTo(peerId, _writer.GetBytes(), false);
+            _network.SendTo(peerId, _writer.GetBytes(), false);
         }
 
         private void HandlePong(int peerId, PacketReader reader)
@@ -1166,44 +995,6 @@ namespace Crawlspace2MP
         #endregion
 
         #region Host Migration
-
-        public event Action OnBecameHost;  // Fired when this client becomes the new host
-
-        private void HandleHostMigration(int peerId, PacketReader reader)
-        {
-            // The old host is telling us we're the new host
-            bool youAreNewHost = reader.GetBool();
-
-            if (youAreNewHost)
-            {
-                Plugin.LogDebug("HOST MIGRATION: We are now the host!");
-                _steam.BecomeHost();
-                OnBecameHost?.Invoke();
-            }
-        }
-
-        // Called by host before disconnecting to transfer host to another player
-        public void TransferHost(int newHostPeerId)
-        {
-            if (!_steam.IsHost) return;
-
-            _writer.Reset();
-            _writer.Put(MpPacketType.HostMigration);
-            _writer.Put(true);  // You are the new host
-            _steam.SendTo(newHostPeerId, _writer.GetBytes(), true);
-
-            Plugin.LogDebug($"Transferred host to peer {newHostPeerId}");
-        }
-
-        // Get the first connected peer (for host migration)
-        public int GetFirstConnectedPeer()
-        {
-            foreach (var peerId in _connectedPeerIds)
-            {
-                return peerId;
-            }
-            return -1;
-        }
 
         #endregion
 
@@ -1220,7 +1011,7 @@ namespace Crawlspace2MP
 
         public void SendVentDoorTrigger(int ventId, Vector3 position)
         {
-            if (_steam == null || !_steam.IsRunning) return;
+            if (_network == null || !_network.IsRunning) return;
 
             float now = Time.realtimeSinceStartup;
             if (_ventDoorTimers.TryGetValue(ventId, out float lastSent) &&
@@ -1274,10 +1065,15 @@ namespace Crawlspace2MP
 
                 // Refresh the game's 10-tick open timer from the remote player's
                 // rate-limited heartbeat. Ignore excess packets instead of replaying them.
-                var timerField = typeof(VentAnimControl).GetField("timer1", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var timerField = typeof(VentAnimControl).GameField("timer1");
                 if (timerField != null)
                 {
+#if QUEST
+                    // The Quest build recognizes a local trigger by the value 10, so a remote one uses 9.
+                    timerField.SetValue(closest, 9);
+#else
                     timerField.SetValue(closest, 10);
+#endif
                     if (!_ventDoorReceiveLogTimers.TryGetValue(localVentId, out float lastLog) || now - lastLog >= VENT_DOOR_LOG_INTERVAL)
                     {
                         _ventDoorReceiveLogTimers[localVentId] = now;
@@ -1291,51 +1087,6 @@ namespace Crawlspace2MP
 
         #region Painting Death Sync
 
-        public void SendPaintingDeath()
-        {
-            if (_steam == null || !_steam.IsRunning) return;
-
-            _writer.Reset();
-            _writer.Put(MpPacketType.PaintingDeath);
-            SendToAllPeers(true);
-            Plugin.LogDebug("[Host] Sent painting death to all players");
-        }
-
-        private void HandlePaintingDeath()
-        {
-            Plugin.LogDebug("[Client] Received painting death event");
-
-            // Only kill if player is in the main room (same as clown behavior)
-            var mtc = Object.FindObjectOfType<MoveTypeController>();
-            if (mtc == null || !mtc.isInMainRoom)
-                return;
-
-            // Find the painting control and jumpscare controller
-            var paintingControl = Object.FindObjectOfType<paintingControl>();
-            if (paintingControl != null)
-            {
-                // Get the jumpscare controller reference
-                var jscField = typeof(paintingControl).GetField("jsc", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-                if (jscField != null)
-                {
-                    var jsc = jscField.GetValue(paintingControl) as jumpscareController;
-                    if (jsc != null)
-                    {
-                        // Pick a random death type like the original
-                        int deathType = UnityEngine.Random.Range(0, 5);
-                        switch (deathType)
-                        {
-                            case 0: jsc.onDeathHarold(); break;
-                            case 1: jsc.onDeathHenry(); break;
-                            case 2: jsc.onDeathSmiley(); break;
-                            case 3: jsc.onDeathSparky(); break;
-                            case 4: jsc.onDeathJeff(); break;
-                        }
-                    }
-                }
-            }
-        }
-
         #endregion
 
         #region End Scene Sync
@@ -1347,7 +1098,7 @@ namespace Crawlspace2MP
         public void CheckEndSceneSync()
         {
             // Only host syncs end scene progress
-            if (_steam == null || !_steam.IsRunning || !_steam.IsHost) return;
+            if (_network == null || !_network.IsRunning || !_network.IsHost) return;
 
             if (_endControl == null)
             {
@@ -1392,43 +1143,6 @@ namespace Crawlspace2MP
                 _endControl.imageID = imageID;
                 _endControl.barFill1 = barFill;
             }
-        }
-
-        #endregion
-
-        #region Ear Covering Sync
-
-        private bool _lastEarCoveringState = false;
-
-        private void CheckEarCoveringSync()
-        {
-            if (_steam == null || !_steam.IsRunning) return;
-
-            // Ghosts don't sync ear covering
-            if (_localIsGhost) return;
-
-            bool currentState = earMaster.isCoveringEars;
-            if (currentState != _lastEarCoveringState)
-            {
-                _lastEarCoveringState = currentState;
-                SendEarCovering(currentState);
-            }
-        }
-
-        private void SendEarCovering(bool isCovering)
-        {
-            _writer.Reset();
-            _writer.Put(MpPacketType.EarCovering);
-            _writer.Put(isCovering);
-            SendToAllPeers(true);
-        }
-
-        private void HandleEarCovering(int peerId, PacketReader reader)
-        {
-            if (reader.GetBool())
-                _remotePlayersCoveringEars[peerId] = true;
-            else
-                _remotePlayersCoveringEars.Remove(peerId);
         }
 
         #endregion

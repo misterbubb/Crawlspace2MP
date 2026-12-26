@@ -22,12 +22,15 @@ What actually happens.
 
 ## Environment
 - **Mod Version**: 
+- **Platform**: PC / Quest standalone
+- **Network**: Online / Steam / Wi-Fi
 - **Role**: Host / Client
 - **VR Headset**: 
 
 ## Log Output
 ```
-Paste relevant lines from BepInEx/LogOutput.log here
+PC: relevant lines from BepInEx/LogOutput.log
+Quest: relevant lines from the newest mp_*.log in MelonLoader/com.DefaultCompany.VRFighter/UserData/Crawlspace2MP
 ```
 
 ## Additional Context

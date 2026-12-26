@@ -1,6 +1,6 @@
-# Private build references
+# Files needed for building
 
-The DLL references in this folder are ignored by Git and are not included in this repository. Copy them from your own game and BepInEx installation.
+The files below belong to others, so they are not in this repository and Git ignores them. Copy them here from your own game and BepInEx installation.
 
 ## From `Crawlspace 2_Data/Managed/`
 
@@ -15,7 +15,6 @@ The DLL references in this folder are ignored by Git and are not included in thi
 - `UnityEngine.UI.dll`
 - `UnityEngine.UIModule.dll`
 - `UnityEngine.VideoModule.dll`
-- `UnityEngine.ImageConversionModule.dll`
 - `UnityEngine.InputLegacyModule.dll`
 - `UnityEngine.AssetBundleModule.dll`
 - `UnityEngine.TextRenderingModule.dll`
@@ -27,9 +26,38 @@ The DLL references in this folder are ignored by Git and are not included in thi
 - `Unity.XR.Management.dll`
 - `Unity.XR.Interaction.Toolkit.dll`
 
-For GitHub Actions, the private reference archive must contain these DLLs at its root, plus `steam_api64.dll` and the mod's `mpassets` bundle. The workflow stages all three into the package and rejects an archive missing any of them. Keep the private archive and its binary contents out of the Git repository.
-
 ## From `BepInEx/core/`
 
 - `BepInEx.dll`
 - `0Harmony.dll`
+
+## Epic Online Services, for online play
+
+Download the SDK yourself from the [Epic developer portal](https://dev.epicgames.com/portal) with the account that owns the mod's product, after accepting Epic's agreement. Do not take the files from another project. The mod is written for SDK 1.19.1.2.
+
+| File | From |
+| --- | --- |
+| `lib/eos/csharp/` | The `Source` folder of the C# SDK |
+| `lib/eos/EOSSDK-Win64-Shipping.dll` | The C# SDK's binaries |
+| `lib/eos/libEOSSDK.so` | The Android SDK, `arm64-v8a` |
+| `lib/eos/classes.dex` (and `classes2.dex`, ...) | The Android SDK's Java classes and the AndroidX libraries they need, converted with Android's `d8` tool |
+
+The mod's own Epic credentials go in `local/Crawlspace2MP.eos.txt` and are built into the DLL. Players can read them there, as in any game that uses Epic, so give the client only the `Peer2Peer` policy and nothing that can manage the product. Never commit the file.
+
+```
+ProductId=
+SandboxId=
+DeploymentId=
+ClientId=
+ClientSecret=
+```
+
+## Quest references
+
+See [`quest/BUILDING.md`](../quest/BUILDING.md).
+
+## Private archive for GitHub Actions
+
+The archive is extracted into `lib`, so its root holds the DLLs above plus `steam_api64.dll` and the mod's `mpassets` bundle. The workflow rejects an archive missing any of those.
+
+Release builds also need `eos/` and `quest/` in the archive, laid out as above, with `mpassets.quest` in `quest/`. Keep the archive and its contents out of the Git repository.

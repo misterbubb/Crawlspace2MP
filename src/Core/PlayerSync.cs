@@ -1,13 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using Steamworks;
 using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.SceneManagement;
-using UnityEngine.Video;
 using GorillaLocomotion;
-using TMPro;
 using Object = UnityEngine.Object;
 
 namespace Crawlspace2MP
@@ -39,38 +35,21 @@ namespace Crawlspace2MP
         private bool _exitDoorTransitionStarted;
         public bool IsLocalReadyForNight => _localReadyForNight;
         public bool IsLocalReadyConfirmed => _localReadyConfirmed;
-        public int ReadyPlayerCount => _steam != null && _steam.IsHost
+        public int ReadyPlayerCount => _network != null && _network.IsHost
             ? (_localReadyForNight ? 1 : 0) + _readyPeers.Count
             : _remoteReadyCount;
-        public int ReadyPlayerTotal => _steam != null && _steam.IsHost
-            ? (_steam.ConnectedPeerCount + 1)
+        public int ReadyPlayerTotal => _network != null && _network.IsHost
+            ? (_network.ConnectedPeerCount + 1)
             : Mathf.Max(1, _remoteReadyTotal);
         public bool AllPlayersReadyForNight => ReadyPlayerTotal > 0 && ReadyPlayerCount >= ReadyPlayerTotal;
 
-        // Ear state is per peer: any one living player covering their ears can block Sparky.
-        private readonly Dictionary<int, bool> _remotePlayersCoveringEars = new Dictionary<int, bool>();
-        public bool IsAnyPlayerCoveringEars
-        {
-            get
-            {
-                if (earMaster.isCoveringEars) return true;
-                foreach (bool isCovering in _remotePlayersCoveringEars.Values)
-                    if (isCovering) return true;
-                return false;
-            }
-        }
-
-        // Version checking
         private Dictionary<int, string> _peerVersions = new Dictionary<int, string>();
         private readonly Dictionary<int, Dictionary<string, string>> _peerGameModes = new Dictionary<int, Dictionary<string, string>>();
-        public event Action<int, string> OnVersionMismatch;  // peerId, theirVersion
 
-        // Ping tracking
-        private Dictionary<int, float> _peerPings = new Dictionary<int, float>();  // peerId -> ping in ms
-        private Dictionary<int, float> _pendingPings = new Dictionary<int, float>();  // peerId -> send time
+        private Dictionary<int, float> _peerPings = new Dictionary<int, float>(); // peer ID -> ms
+        private Dictionary<int, float> _pendingPings = new Dictionary<int, float>(); // peer ID -> send time
         private float _lastPingTime = 0f;
-        private const float PING_INTERVAL = 2f;  // Ping every 2 seconds
-        public float GetPing(int peerId) => _peerPings.TryGetValue(peerId, out float ping) ? ping : -1f;
+        private const float PING_INTERVAL = 2f;
         public float AveragePing => _peerPings.Count > 0 ? GetAveragePing() : -1f;
 
         private float GetAveragePing()
@@ -81,65 +60,52 @@ namespace Crawlspace2MP
             return total / _peerPings.Count;
         }
 
-        // Spawn point tracking (for potential future use)
         private Vector3 _levelSpawnPoint = Vector3.zero;
-        private Quaternion _levelSpawnRotation = Quaternion.identity;
         private bool _spawnPointCaptured = false;
 
-        // Track connected peer IDs separately (survives scene changes)
         private HashSet<int> _connectedPeerIds = new HashSet<int>();
 
         // Ghost state tracking
         private bool _localIsGhost = false;
-        private bool _pendingGhostTeleport = false;
         private bool _pendingHomeLoad = false; // Set when both players are ghosts, processed in Update
         private float _pendingHomeLoadTimer = 0f; // Delay before loading Home to let jumpscare finish
-        private string _ghostSceneToReload = null;
         public bool IsLocalGhost => _localIsGhost;
         public bool IsRemotePlayerGhost(int peerId) => _remotePlayers.TryGetValue(peerId, out var remote) && remote.IsGhost;
         public bool IsApplyingRemoteGauntletDeathCue => _applyingRemoteGauntletDeathCue;
-        public bool IsDyingThisFrame { get; set; } // Set during death Prefix, prevents ghost block from cancelling the jumpscare
-        public static bool IsGhostSceneReload = false; // Prevent normal death flow
+        public bool IsDyingThisFrame { get; set; } // Set while the death patches run, so that the ghost patches let the jumpscare play
+        public static bool IsGhostSceneReload = false;
 
-        // Cached references
         private Player _gorillaPlayer;
         private MoveTypeController _moveController;
         private HandControl _handControl;
         private Camera _mainCamera;
-        private Transform _playerTransform;
         private float _nextTrackingReferenceSearchTime;
 
-        // OVR tracking
         private Transform _ovrLeftHand;
         private Transform _ovrRightHand;
         private Transform _ovrHead;
 
-        private float _syncInterval = 0.033f; // ~30 updates per second for smoother movement
+        private float _syncInterval = 0.033f; // About 30 per second
         private float _lastSyncTime;
 
-        // Flashlight tracking
         private Flashlight _localFlashlight;
         private FlashlightControl _localFlashlightControl;
         private bool _lastFlashlightState = false;
 
-        // Scene tracking
         private string _lastScene = "";
         public static bool IsLoadingFromSync = false; // Prevent infinite loop
 
         // Calendar tracking (host only)
         private int _lastNightSelected = -1;
 
-        // TV sync tracking
         private UnityEngine.Video.VideoPlayer _tvVideoPlayer;
         private float _lastTvSyncTime = 0f;
         private float _tvSyncInterval = 5f; // Sync TV every 5 seconds
 
-        // Painting sync tracking
         private paintingControl _paintingControl;
         private float _lastPaintingSyncTime = 0f;
         private float _paintingSyncInterval = 1f; // Sync paintings every second
 
-        // Monster sync tracking
         private sparkyBrain _sparky;
         private jeffBrain _jeff;
         private SmileBrain _smile;
@@ -172,9 +138,8 @@ namespace Crawlspace2MP
         }
 
         private readonly Dictionary<int, PeerEntityVisibility> _peerEntityVisibility = new Dictionary<int, PeerEntityVisibility>();
-        private readonly Dictionary<GameObject, Renderer[]> _entityRendererCache = new Dictionary<GameObject, Renderer[]>();
-        private readonly HashSet<Renderer> _ghostHiddenRenderers = new HashSet<Renderer>();
-        private int _lastLocalVisibilityMask = -1;
+        private readonly Dictionary<GameObject, Renderer[]> _entityRendererCache = new Dictionary<GameObject, Renderer[]>(UnityKey<GameObject>.Comparer);
+        private readonly HashSet<Renderer> _ghostHiddenRenderers = new HashSet<Renderer>(UnityKey<Renderer>.Comparer);
         private int _lastGhostAppliedMask = -1;
         private int _lastGhostPaintingState = int.MinValue;
         private int _authoritativeGhostVisibilityMask;
@@ -212,14 +177,13 @@ namespace Crawlspace2MP
         private float _lastIndividualHenrySyncTime;
         private const float INDIVIDUAL_HENRY_SYNC_INTERVAL = 0.05f;
         private bool _applyingRemoteGauntletDeathCue;
-        private readonly Dictionary<LeaveDoorControl, Vector3> _exitLabelOriginalLocalPositions = new Dictionary<LeaveDoorControl, Vector3>();
+        private readonly Dictionary<LeaveDoorControl, Vector3> _exitLabelOriginalLocalPositions = new Dictionary<LeaveDoorControl, Vector3>(UnityKey<LeaveDoorControl>.Comparer);
 
         // The lobby owner remains the sole monster authority, including while ghosted.
-        // Steam lobby migration elects a replacement if the owner disconnects.
-        public bool ShouldControlMonsters => _steam != null && _steam.IsHost;
+        // Lobby migration elects a replacement if the owner disconnects.
+        public bool ShouldControlMonsters => _network != null && _network.IsHost;
 
-        // Battery sync tracking - SEPARATE batteries per player
-        // Each player has their own battery state, but we sync slot placements
+        // Every player has their own battery. Only what is placed where is shared.
         private float _lastBatterySyncTime = 0f;
         private float _batterySyncInterval = 0.1f; // Sync battery 10 times per second
         private int _lastBatteryLocationID = -999;
@@ -228,10 +192,8 @@ namespace Crawlspace2MP
         private bool _lastLeftHolding = false;
         private bool _lastRightHolding = false;
 
-        // Remote player battery states (for display purposes)
         private Dictionary<int, RemoteBatteryState> _remoteBatteryStates = new Dictionary<int, RemoteBatteryState>();
 
-        // Crank sync tracking
         private crankControl _crankControl;
         private float _lastCrankSyncTime = 0f;
         private float _crankSyncInterval = 0.2f; // Sync crank 5 times per second
@@ -247,64 +209,49 @@ namespace Crawlspace2MP
             public bool RightHolding;
         }
 
-        // Interaction locking - one player at a time
-        // Key: interaction type (e.g., "puzzle_1", "crank")
-        // Value: peer ID who has the lock (-1 = local player, 0+ = remote peer)
+        // Only one player at a time can use a puzzle or the crank.
+        // Key: what is locked, such as "puzzle_1" or "crank"
+        // Value: who holds it, -1 for the local player or a peer ID
         private static Dictionary<string, int> _interactionLocks = new Dictionary<string, int>();
-        private static Dictionary<string, float> _lockTimestamps = new Dictionary<string, float>(); // When lock was last refreshed
-        private const float LOCK_TIMEOUT = 5.0f; // Lock expires after 5 seconds without refresh (increased for international play)
+        private static Dictionary<string, float> _lockTimestamps = new Dictionary<string, float>();
+        private const float LOCK_TIMEOUT = 5.0f; // Seconds without a refresh until a lock is free. Generous, for slow connections
         private float _lastLockCleanupTime = 0f;
         private HashSet<string> _localActiveLocks = new HashSet<string>();
 
         // Scene load delay for clients (to match host fade timing)
         private float _sceneLoadDelayTimer = 0f;
-        private const float SCENE_LOAD_DELAY = 0.5f; // Half second delay to let fade start
+        private const float SCENE_LOAD_DELAY = 0.5f; // Lets the fade begin
 
         // Check if an interaction is locked by another player
         public static bool IsLockedByOther(string interactionId)
         {
             if (_interactionLocks.TryGetValue(interactionId, out int lockHolder))
             {
-                // Check if lock has expired
                 if (_lockTimestamps.TryGetValue(interactionId, out float timestamp))
                 {
                     if (Time.time - timestamp > LOCK_TIMEOUT)
                     {
-                        // Lock expired, remove it
                         _interactionLocks.Remove(interactionId);
                         _lockTimestamps.Remove(interactionId);
                         return false;
                     }
                 }
-                return lockHolder != -1; // -1 means we hold it
+                return lockHolder != -1; // -1 is the local player
             }
             return false;
         }
 
-        // Check if we hold a lock
-        public static bool IsLockedByUs(string interactionId)
-        {
-            if (_interactionLocks.TryGetValue(interactionId, out int lockHolder))
-            {
-                return lockHolder == -1;
-            }
-            return false;
-        }
-
-        // Refresh a lock (acquire if not held, refresh timestamp if held by us)
         public void RefreshLock(string interactionId)
         {
-            // Check if someone else has it (and it hasn't expired)
             if (_interactionLocks.TryGetValue(interactionId, out int lockHolder))
             {
                 if (lockHolder != -1)
                 {
-                    // Check if their lock expired
                     if (_lockTimestamps.TryGetValue(interactionId, out float timestamp))
                     {
                         if (Time.time - timestamp > LOCK_TIMEOUT)
                         {
-                            // Their lock expired, we can take it
+                            // Expired
                             _interactionLocks[interactionId] = -1;
                             _lockTimestamps[interactionId] = Time.time;
                             _localActiveLocks.Add(interactionId);
@@ -312,11 +259,10 @@ namespace Crawlspace2MP
                             return;
                         }
                     }
-                    return; // Someone else has it, can't refresh
+                    return; // Held by someone else
                 }
             }
 
-            // We have it or no one has it - refresh/acquire
             bool isNew = !_interactionLocks.ContainsKey(interactionId) || _interactionLocks[interactionId] != -1;
             _interactionLocks[interactionId] = -1;
             _lockTimestamps[interactionId] = Time.time;
@@ -328,32 +274,6 @@ namespace Crawlspace2MP
             }
         }
 
-        // Try to acquire a lock (returns true if successful)
-        public bool TryAcquireLock(string interactionId)
-        {
-            if (IsLockedByOther(interactionId))
-                return false;
-
-            RefreshLock(interactionId);
-            return true;
-        }
-
-        // Release a lock
-        public void ReleaseLock(string interactionId)
-        {
-            if (_interactionLocks.TryGetValue(interactionId, out int lockHolder))
-            {
-                if (lockHolder == -1) // Only release if we hold it
-                {
-                    _interactionLocks.Remove(interactionId);
-                    _lockTimestamps.Remove(interactionId);
-                    _localActiveLocks.Remove(interactionId);
-                    SendInteractionLock(interactionId, false);
-                }
-            }
-        }
-
-        // Clean up expired locks periodically
         private void CleanupExpiredLocks()
         {
             if (Time.time - _lastLockCleanupTime < 1f) return;
@@ -362,7 +282,7 @@ namespace Crawlspace2MP
             var expiredLocks = new List<string>();
             foreach (var kvp in _lockTimestamps)
             {
-                if (Time.time - kvp.Value > LOCK_TIMEOUT * 2) // Give extra time before cleanup
+                if (Time.time - kvp.Value > LOCK_TIMEOUT * 2)
                 {
                     expiredLocks.Add(kvp.Key);
                 }
@@ -376,7 +296,6 @@ namespace Crawlspace2MP
             }
         }
 
-        // Clear all locks (on disconnect/scene change)
         public void ClearAllLocks()
         {
             _interactionLocks.Clear();
@@ -384,14 +303,8 @@ namespace Crawlspace2MP
             _localActiveLocks.Clear();
         }
 
-        // Puzzle sync tracking
         private PuzzleMaster _puzzleMaster;
         private bool _puzzleInitSent = false;
-
-        // Saved puzzle state for ghost reload (host only)
-        // When the host dies and reloads the scene as a ghost, PuzzleMaster.Start() resets everything.
-        // We save the state before reload and restore it after, so the client's progress isn't wiped.
-        private PendingPuzzleInit _savedGhostPuzzleState = null;
 
         // Exit door progress sync
         private LeaveDoorControl _leaveDoor;
@@ -428,12 +341,11 @@ namespace Crawlspace2MP
         public bool GauntletWipeOnAnyDeath => _gauntletWipeOnAnyDeath;
         public bool GhostVoiceToLivingEnabled => _ghostVoiceToLivingEnabled;
         public bool GauntletWipeInProgress => _gauntletWipeInProgress;
-        public bool CanEditModifiers => _steam != null && _steam.IsRunning && _steam.IsHost &&
+        public bool CanEditModifiers => _network != null && _network.IsRunning && _network.IsHost &&
             SceneManager.GetActiveScene().name.Equals("Home", StringComparison.OrdinalIgnoreCase);
 
-        public int LocalExitContribution => _localExitContribution;
-        public int ExitDoorAliveCount => _steam != null && _steam.IsHost ? CountAliveExitPlayers() : _sharedExitAliveCount;
-        public int ExitDoorReadyCount => _steam != null && _steam.IsHost
+        public int ExitDoorAliveCount => _network != null && _network.IsHost ? CountAliveExitPlayers() : _sharedExitAliveCount;
+        public int ExitDoorReadyCount => _network != null && _network.IsHost
             ? (!_cooperativeEscapeChargingEnabled && _sharedExitContribution >= (_leaveDoor != null ? _leaveDoor.doorLeaveRequiredTime : _sharedExitRequiredTime)
                 ? CountAliveExitPlayers()
                 : _cooperativeEscapeChargingEnabled ? CountReadyExitPlayers(GetExitDoorShareRequired()) : 0)
@@ -441,20 +353,18 @@ namespace Crawlspace2MP
         public int ExitDoorShareRequired => GetExitDoorShareRequired();
 
         private PacketWriter _writer = new PacketWriter(1024);
-        private INetworkTransport _steam;
+        private INetworkTransport _network;
 
-        public void Initialize(INetworkTransport steam)
+        public void Initialize(INetworkTransport network)
         {
-            _steam = steam;
+            _network = network;
 
-            // Subscribe to Steam events
-            _steam.OnPeerConnected += OnPeerConnected;
-            _steam.OnPeerDisconnected += OnPeerDisconnected;
-            _steam.OnDataReceived += OnDataReceived;
-            _steam.OnBecameHost += OnTransportBecameHost;
+            _network.OnPeerConnected += OnPeerConnected;
+            _network.OnPeerDisconnected += OnPeerDisconnected;
+            _network.OnDataReceived += OnDataReceived;
+            _network.OnBecameHost += OnTransportBecameHost;
 
-            // Listen for scene loads
-            SceneManager.sceneLoaded += OnSceneLoaded;
+            SceneEvents.Loaded += OnSceneLoaded;
         }
 
         private void OnPeerConnected(int peerId)
@@ -462,7 +372,6 @@ namespace Crawlspace2MP
             _connectedPeerIds.Add(peerId);
             _readyPeers.Remove(peerId);
 
-            // Create remote player for this peer
             if (!_remotePlayers.ContainsKey(peerId))
             {
                 var remote = new RemotePlayer(peerId);
@@ -470,11 +379,9 @@ namespace Crawlspace2MP
             }
             _remoteExitContributions[peerId] = 0;
 
-            // Send our version to the new peer
             SendVersionCheck(peerId);
 
-            // Send our current battery state to the new peer
-            // This ensures they see correct battery visuals immediately
+            // So that the new player sees the right batteries at once
             SendBatterySync();
             SendCrankSyncToPeer(peerId);
         }
@@ -491,7 +398,6 @@ namespace Crawlspace2MP
             _remoteCrankStates.Remove(peerId);
             RefreshRemoteCrankDisplay();
             _peerEntityVisibility.Remove(peerId);
-            _remotePlayersCoveringEars.Remove(peerId);
             _remoteBatteryStates.Remove(peerId);
             _remoteExitContributions.Remove(peerId);
 
@@ -503,17 +409,13 @@ namespace Crawlspace2MP
 
             MPManager.Instance?.VoiceChat?.OnPeerDisconnected(peerId);
 
-            // Stop spectate if we were receiving from this peer
-            MPManager.Instance?.Spectate?.StopReceiving();
-            MPManager.Instance?.Spectate?.StopSending();
-
-            if (_steam != null && _steam.IsHost && SceneManager.GetActiveScene().name.Equals("Home", StringComparison.OrdinalIgnoreCase))
+            if (_network != null && _network.IsHost && SceneManager.GetActiveScene().name.Equals("Home", StringComparison.OrdinalIgnoreCase))
             {
                 SendReadyStatus();
                 TryStartNightWhenReady();
             }
 
-            // If we're a ghost and no one is left, go Home
+            // A ghost with nobody left to watch goes Home
             if (_localIsGhost && _remotePlayers.Count == 0)
             {
                 string scene = SceneManager.GetActiveScene().name;
@@ -565,7 +467,7 @@ namespace Crawlspace2MP
             GameModeRegistry.SceneChanged(CreateGameModeContext(), previousScene, scene.name);
             Plugin.LogDebug($"OnSceneLoaded: {scene.name}, IsGhost={_localIsGhost}");
             _exitDoorTransitionStarted = false;
-            ClearDoorReadyState(broadcast: _steam != null && _steam.IsHost && scene.name.Equals("Home", StringComparison.OrdinalIgnoreCase));
+            ClearDoorReadyState(broadcast: _network != null && _network.IsHost && scene.name.Equals("Home", StringComparison.OrdinalIgnoreCase));
             if (scene.name.Equals("Night1", StringComparison.OrdinalIgnoreCase) && _gauntletWipeInProgress)
             {
                 _gauntletWipeInProgress = false;
@@ -577,29 +479,19 @@ namespace Crawlspace2MP
             _peerEntityVisibility.Clear();
             _authoritativeGhostVisibilityMask = 0;
             _authoritativeVisibleHenryOwners.Clear();
-            _lastLocalVisibilityMask = -1;
             _lastVisibilityUpdateTime = 0f;
             bool preserveExitContributions = scene.name == _lastScene && IsLoadingFromSync && scene.name.Contains("Night");
 
             // Clean up minimap friend indicator
             MinimapFriendPatch.Cleanup();
 
-            // Clear all interaction locks on scene change
             ClearAllLocks();
 
-            // Reset spawn point tracking on scene change
             _spawnPointCaptured = false;
 
             _hasHenryTarget = false;
             _hasHaroldTarget = false;
             _targetedKillCooldowns.Clear();
-
-            // Handle ghost scene reload
-            if (_localIsGhost && _pendingGhostTeleport && scene.name.Contains("Night"))
-            {
-                Plugin.LogDebug("[Ghost] Scene loaded as ghost, preparing teleport");
-                HandleGhostSceneLoaded();
-            }
 
             // Reset ghost state when entering Home (normal exit or disconnect)
             if (scene.name.Equals("Home", System.StringComparison.OrdinalIgnoreCase))
@@ -612,19 +504,10 @@ namespace Crawlspace2MP
                 _pendingPuzzleInit = null; // Clear stale puzzle data when leaving a Night level
             }
 
-            // Stop spectate when leaving a Night level or entering Home
-            if (scene.name.Equals("Home", System.StringComparison.OrdinalIgnoreCase) ||
-                !scene.name.Contains("Night"))
-            {
-                MPManager.Instance?.Spectate?.StopSending();
-                MPManager.Instance?.Spectate?.StopReceiving();
-            }
-
-            // Only process if this is actually a new scene
             if (scene.name == _lastScene && !IsLoadingFromSync)
             {
-                // Still need to recreate remote players — Unity destroys all GameObjects on scene load
-                if (_steam != null && _steam.IsRunning && _connectedPeerIds.Count > 0)
+                // Unity destroys the remote players on every scene load
+                if (_network != null && _network.IsRunning && _connectedPeerIds.Count > 0)
                 {
                     foreach (var remote in _remotePlayers.Values)
                         remote.Destroy();
@@ -635,8 +518,13 @@ namespace Crawlspace2MP
             }
 
             Plugin.LogDebug($"Scene loaded: {scene.name}");
+            // Whenever the host goes somewhere by themselves, everyone follows. This matters most when the host is the
+            // last one to die: the game sends them Home, and the ghosts would otherwise stay behind in the night.
+            // (CheckSceneChange cannot do it, because _lastScene is already up to date by the time it runs.)
+            bool announce = !IsLoadingFromSync && _network != null && _network.IsRunning && _network.IsHost && _connectedPeerIds.Count > 0;
             IsLoadingFromSync = false;
             _lastScene = scene.name;
+            if (announce) SendSceneChange(scene.name);
             _individualHenryReplicas.Clear();
             _individualHenryStates.Clear();
             _individualHenryRendererDefaults.Clear();
@@ -651,14 +539,12 @@ namespace Crawlspace2MP
             _lastIndividualHenryManageTime = 0f;
             _lastIndividualHenrySyncTime = 0f;
 
-            // Destroy old remote player visuals (they're invalid in new scene)
             foreach (var remote in _remotePlayers.Values)
             {
                 remote.Destroy();
             }
             _remotePlayers.Clear();
 
-            // Clear remote battery states
             _remoteBatteryStates.Clear();
             ClearRemoteCrankStates();
             _lastBatteryLocationID = -999;
@@ -667,7 +553,6 @@ namespace Crawlspace2MP
             _lastLeftHolding = false;
             _lastRightHolding = false;
 
-            // Reset puzzle sync state for new scene
             _puzzleMaster = null;
             _puzzleInitSent = false;
             _puzzleInitStartWaited = false;
@@ -695,17 +580,15 @@ namespace Crawlspace2MP
             _lastBroadcastSharedExitContribution = -1;
             _lastDoorSyncTime = 0f;
 
-            // Clear interaction locks
             ClearAllLocks();
 
-            // NOTE: Do NOT clear _pendingPuzzleInit here - it may have arrived before the scene loaded
-            // and we need it to be applied once PuzzleMaster is available in the new scene
+            // _pendingPuzzleInit is kept on purpose. It can arrive before the scene has
+            // loaded and is applied once PuzzleMaster exists.
 
-            // Recreate remote players for any connected peers after a short delay
-            // (need to wait for scene to fully load so we can find controller models)
-            if (_steam != null && _steam != null && _steam.IsRunning)
+            // Recreate the remote players after a short delay, once the
+            // controller models can be found
+            if (_network != null && _network != null && _network.IsRunning)
             {
-                // Use a coroutine-like approach with Update counter
                 _recreateRemotePlayersNextFrame = true;
             }
         }
@@ -718,13 +601,13 @@ namespace Crawlspace2MP
             _activeGameModeId = GameModeRegistry.StandardId;
             RestoreGauntletProgressSnapshot();
             ClearDoorReadyState(broadcast: false);
-            SceneManager.sceneLoaded -= OnSceneLoaded;
-            if (_steam != null)
+            SceneEvents.Loaded -= OnSceneLoaded;
+            if (_network != null)
             {
-                _steam.OnPeerConnected -= OnPeerConnected;
-                _steam.OnPeerDisconnected -= OnPeerDisconnected;
-                _steam.OnDataReceived -= OnDataReceived;
-                _steam.OnBecameHost -= OnTransportBecameHost;
+                _network.OnPeerConnected -= OnPeerConnected;
+                _network.OnPeerDisconnected -= OnPeerDisconnected;
+                _network.OnDataReceived -= OnDataReceived;
+                _network.OnBecameHost -= OnTransportBecameHost;
             }
             ClearRemotePlayers();
             ClearAllLocks();
@@ -754,7 +637,6 @@ namespace Crawlspace2MP
             _peerGameModes.Clear();
             _remoteBatteryStates.Clear();
             ClearRemoteCrankStates();
-            _remotePlayersCoveringEars.Clear();
             _pendingPuzzleInit = null;
             _cooperativeEscapeChargingEnabled = true;
             _individualHenryEnabled = false;
@@ -777,13 +659,13 @@ namespace Crawlspace2MP
 
             GameModeRegistry.Update(CreateGameModeContext());
 
-            if (_steam == null) return;
+            if (_network == null) return;
 
             RetryReadyRequestIfNeeded();
 
             UpdateGauntletRestart();
 
-            if (_steam.IsRunning) UpdateEntityVisibility();
+            if (_network.IsRunning) UpdateEntityVisibility();
 
             // Exit contributions and player-count changes must keep updating for
             // ghosts too, even when their local VR tracking objects are absent.
@@ -791,10 +673,10 @@ namespace Crawlspace2MP
 
             if (_pendingMonsterAuthorityTransition) ActivateMonsterAuthority();
 
-            // Lobby membership and the Steam P2P session can come up in different
+            // Lobby membership and the peer connection can come up in different
             // orders on the two peers. Retry the gameplay protocol handshake until
             // the remote peer's version packet is received.
-            if (_steam.IsRunning && Time.realtimeSinceStartup - _lastVersionCheckRetryTime >= 2f)
+            if (_network.IsRunning && Time.realtimeSinceStartup - _lastVersionCheckRetryTime >= 2f)
             {
                 _lastVersionCheckRetryTime = Time.realtimeSinceStartup;
                 foreach (var peerId in _connectedPeerIds)
@@ -813,8 +695,7 @@ namespace Crawlspace2MP
             // Clear the dying flag from previous frame
             IsDyingThisFrame = false;
 
-            // Send pings periodically to measure latency
-            if (_steam.IsRunning && _steam.IsConnected && Time.realtimeSinceStartup - _lastPingTime > PING_INTERVAL)
+            if (_network.IsRunning && _network.IsConnected && Time.realtimeSinceStartup - _lastPingTime > PING_INTERVAL)
             {
                 _lastPingTime = Time.realtimeSinceStartup;
                 SendPingToAll();
@@ -835,7 +716,7 @@ namespace Crawlspace2MP
                         if (currentScene.Contains("Night"))
                         {
                             Plugin.Log.LogInfo("[Ghost] Returning the group to Home after the all-dead transition");
-                            if (_steam.IsHost)
+                            if (_network.IsHost)
                                 SendSceneChange("Home");
                             ResetGhostState();
                             IsLoadingFromSync = true;
@@ -849,28 +730,24 @@ namespace Crawlspace2MP
             // Process pending scene load with fade delay (deferred from network callback)
             if (_pendingSceneLoad != null)
             {
-                // Add a small delay before loading to let any fade effects start
                 if (_sceneLoadDelayTimer > 0)
                 {
                     _sceneLoadDelayTimer -= Time.deltaTime;
-                    return; // Wait for delay
+                    return;
                 }
 
                 string sceneToLoad = _pendingSceneLoad;
                 _pendingSceneLoad = null;
                 _sceneLoadDelayTimer = 0f;
 
-                Plugin.LogDebug($"[Client] EXECUTING DEFERRED SCENE LOAD: {sceneToLoad}");
+                Plugin.LogDebug($"[Client] Following the host to {sceneToLoad}");
                 try
                 {
-                    // Try to trigger fade effect before loading
-                    TriggerClientFade();
-
                     SceneManager.LoadScene(sceneToLoad);
                 }
                 catch (System.Exception ex)
                 {
-                    Plugin.Log.LogError($"[Client] SceneManager.LoadScene FAILED: {ex}");
+                    Plugin.Log.LogError($"[Client] Could not load {sceneToLoad}: {ex}");
                 }
             }
 
@@ -895,28 +772,15 @@ namespace Crawlspace2MP
                 }
             }
 
-            // Process pending ghost puzzle state restore (after PuzzleMaster.Start() has run)
-            if (_pendingGhostPuzzleRestore)
-            {
-                _ghostPuzzleRestoreFrames--;
-                if (_ghostPuzzleRestoreFrames <= 0)
-                {
-                    _pendingGhostPuzzleRestore = false;
-                    RestoreGhostPuzzleState();
-                }
-            }
-
-            // ALWAYS update remote player visuals (interpolation + hand upgrade retries)
-            // This must happen even if networking is temporarily disconnected
+            // Keep moving the remote players even while the connection is interrupted
             foreach (var remote in _remotePlayers.Values)
             {
                 remote.UpdateInterpolation();
             }
 
-            // Skip if not in a valid networking state
-            // We need to be running AND either be the host OR be connected to peers
-            if (!_steam.IsRunning) return;
-            if (!_steam.IsHost && !_steam.IsConnected && !_steam.IsInLobby) return;
+            // Host, or a client with someone to talk to
+            if (!_network.IsRunning) return;
+            if (!_network.IsHost && !_network.IsConnected && !_network.IsInLobby) return;
 
             // Capture spawn point early in the level (before player moves much)
             if (!_spawnPointCaptured && _updateCount > 10)
@@ -924,13 +788,11 @@ namespace Crawlspace2MP
                 CaptureSpawnPoint();
             }
 
-            // Log every 5 seconds (debug only)
             if (_updateCount % 300 == 0)
             {
                 Plugin.LogDebug($"PlayerSync.Update: remotePlayers={_remotePlayers.Count}, ping={AveragePing:F0}ms");
             }
 
-            // Cache references if needed
             if (!HasUsableTrackingSource() && Time.realtimeSinceStartup >= _nextTrackingReferenceSearchTime)
             {
                 _nextTrackingReferenceSearchTime = Time.realtimeSinceStartup + 1f;
@@ -939,27 +801,14 @@ namespace Crawlspace2MP
                 _moveController = Object.FindObjectOfType<MoveTypeController>();
                 _mainCamera = Camera.main;
 
-                // Try to find OVRCameraRig for hand tracking
-                foreach (var mb in Object.FindObjectsOfType<MonoBehaviour>())
+                if (CameraRig.TryFind(out var centerEye, out var leftAnchor, out var rightAnchor) &&
+                    centerEye != null && leftAnchor != null && rightAnchor != null)
                 {
-                    var type = mb.GetType();
-                    if (type.Name == "OVRCameraRig")
-                    {
-                        var centerEye = type.GetProperty("centerEyeAnchor")?.GetValue(mb) as Transform;
-                        var leftHand = type.GetProperty("leftHandAnchor")?.GetValue(mb) as Transform;
-                        var rightHand = type.GetProperty("rightHandAnchor")?.GetValue(mb) as Transform;
-
-                        if (centerEye != null && leftHand != null && rightHand != null)
-                        {
-                            _ovrHead = centerEye;
-                            _ovrLeftHand = leftHand;
-                            _ovrRightHand = rightHand;
-                        }
-                        break;
-                    }
+                    _ovrHead = centerEye;
+                    _ovrLeftHand = leftAnchor;
+                    _ovrRightHand = rightAnchor;
                 }
 
-                // Try BackpackControl for hand references
                 if (_ovrLeftHand == null || _ovrRightHand == null)
                 {
                     var backpack = Object.FindObjectOfType<BackpackControl>();
@@ -974,7 +823,6 @@ namespace Crawlspace2MP
                     }
                 }
 
-                // Try XR controllers directly
                 if (_ovrLeftHand == null || _ovrRightHand == null)
                 {
                     var controllers = Object.FindObjectsOfType<UnityEngine.XR.Interaction.Toolkit.ActionBasedController>();
@@ -988,7 +836,6 @@ namespace Crawlspace2MP
                     }
                 }
 
-                // Try crankControl for hand references
                 if (_ovrLeftHand == null || _ovrRightHand == null)
                 {
                     var crank = Object.FindObjectOfType<crankControl>();
@@ -1001,54 +848,37 @@ namespace Crawlspace2MP
                     }
                 }
 
-                // Log final tracking results (one line)
                 Plugin.LogDebug($"[Tracking] Head={(_ovrHead != null ? _ovrHead.name : "NONE")}, LHand={(_ovrLeftHand != null ? _ovrLeftHand.name : "NONE")}, RHand={(_ovrRightHand != null ? _ovrRightHand.name : "NONE")}");
-
-                if (_gorillaPlayer != null)
-                    _playerTransform = _gorillaPlayer.transform;
             }
 
-            // Need at least one reference to sync
             if (_gorillaPlayer == null && _handControl == null && _mainCamera == null)
                 return;
 
-            // Send position updates
             if (Time.time - _lastSyncTime >= _syncInterval)
             {
                 SendPositionUpdate();
                 _lastSyncTime = Time.time;
             }
 
-            // Check flashlight state changes
             CheckFlashlightState();
 
-            // Check scene changes (host only sends)
             CheckSceneChange();
 
-            // Check calendar changes (host only)
             CheckCalendarChange();
 
-            // Check TV sync (host only)
             CheckTvSync();
 
-            // Check painting sync (host only)
             CheckPaintingSync();
 
-            // Monster sync - only for SYNCED monsters (Henry, Harold, Smile, Clown)
-            // Jeff and Sparky run locally per player
             CheckMonsterSync();
 
-            // Check battery sync (shared battery - host authoritative)
             CheckBatterySync();
 
-            // Check crank sync (so partner can see battery in crank and charge display)
             CheckCrankSync();
 
-            // Check puzzle init sync (host only, once per scene)
             CheckPuzzleInitSync();
 
-            // Try to apply pending puzzle init (client only)
-            if (_pendingPuzzleInit != null && !_steam.IsHost)
+            if (_pendingPuzzleInit != null && !_network.IsHost)
             {
                 TryApplyPuzzleInit();
             }
@@ -1056,13 +886,7 @@ namespace Crawlspace2MP
             // Re-apply puzzle indicators for a few seconds after init to catch late resets
             ReapplyPuzzleIndicators();
 
-            // Check end scene progress sync (host only)
             CheckEndSceneSync();
-
-            // Check ear covering sync from every player.
-            CheckEarCoveringSync();
-
-            // Clean up expired interaction locks
             CleanupExpiredLocks();
         }
 
@@ -1075,6 +899,5 @@ namespace Crawlspace2MP
                 (_handControl != null && _handControl.Head != null &&
                     _handControl.LTarget != null && _handControl.RTarget != null);
         }
-
     }
 }

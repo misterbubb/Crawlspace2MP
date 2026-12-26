@@ -3,24 +3,28 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
-using UnityEngine.XR;
 using TMPro;
+#if QUEST
+using Text = Il2CppTMPro.TextMeshProUGUI;
+using UiAction = System.Action;
+#else
 using Text = TMPro.TextMeshProUGUI;
+using UiAction = UnityEngine.Events.UnityAction;
+#endif
 
 namespace Crawlspace2MP
 {
     /// <summary>
     /// World-space VR UI panel for multiplayer controls in the Home scene.
-    /// Fully VR-native — laser pointer interaction, no keyboard needed.
+    /// Works with a laser pointer and needs no keyboard.
     /// </summary>
-    public class MultiplayerUI : MonoBehaviour
+    public class MultiplayerUI : ModBehaviour
     {
         private Canvas _canvas;
         private GameObject _panelRoot;
         private MPManager _manager;
         private GameObject _statusCard;
 
-        // UI refs
         private Text _statusText;
         private Text _tutorialHint;
         private Text _playerNameText;
@@ -28,13 +32,17 @@ namespace Crawlspace2MP
         private Text _readyDoorStatusText;
         private Button _readyCancelButton;
         private Text _lobbyCodeText;
-        private Button _hostButton;
         private Text _hostPlayerCapText;
         private Button _hostPrivacyButton;
-        private Button _disconnectButton;
+        private Button _networkButton;
         private Button _showCodeButton;
         private Button _copyCodeButton;
         private Button _pasteJoinButton;
+        private Button _enterCodeButton;
+        private GameObject _codeEntryPanel;
+        private Text _codeEntryText;
+        private string _typedCode = "";
+        private bool _codeEntryOpen;
         private Button _voiceToggleButton;
         private Text _micInfoText;
         private Text _micVolumeText;
@@ -54,21 +62,20 @@ namespace Crawlspace2MP
         private Button _ghostVoicePolicyButton;
         private Text _ghostVoicePolicyDescription;
 
-        // Friends list (not-connected: join)
+        // Friends to join, before connecting
         private GameObject _friendsPanel;
         private GameObject _friendsScrollContent;
         private ScrollRect _friendsScroll;
         private Text _friendsHeaderText;
         private List<GameObject> _friendEntries = new List<GameObject>();
 
-        // Friends list (connected: invite)
+        // Friends to invite, once connected
         private GameObject _inviteFriendsPanel;
         private GameObject _inviteFriendsContent;
         private ScrollRect _inviteFriendsScroll;
         private Text _inviteHeaderText;
         private List<GameObject> _inviteEntries = new List<GameObject>();
 
-        // State
         private bool _showLobbyCode = false;
         private int _hostPlayerCap = 4;
         private bool _hostFriendsOnly = true;
@@ -91,12 +98,10 @@ namespace Crawlspace2MP
         private string _readyDoorSceneName;
         private float _nextReadyDoorSearch;
 
-        // World-space canvas
         private const float CANVAS_W = 900f;
         private const float CANVAS_H = 760f;
         private const float WORLD_SCALE = 0.0009f;
 
-        // Palette
         static readonly Color C_BG       = new Color(0f, 0f, 0f, 0.5f);
         static readonly Color C_HEADER   = new Color(0f, 0f, 0f, 0.72f);
         static readonly Color C_ACCENT   = new Color(0.56f, 0.16f, 0.13f, 1f);
@@ -115,9 +120,7 @@ namespace Crawlspace2MP
         static readonly Color C_ROW_ALT  = new Color(0f, 0f, 0f, 0.72f);
         static readonly Color C_LINE     = new Color(0.96f, 0.95f, 0.92f, 0.76f);
 
-        // =====================================================================
-        // PUBLIC
-        // =====================================================================
+        // --- Public ---
 
         public void Initialize(MPManager manager)
         {
@@ -141,11 +144,9 @@ namespace Crawlspace2MP
             if (_panelRoot != null) _panelRoot.SetActive(false);
         }
 
-        // =====================================================================
-        // UPDATE
-        // =====================================================================
+        // --- Update ---
 
-        private void Update()
+        protected override void Update()
         {
             if (!_initialized) return;
             UpdateReadyDoorDisplay();
@@ -160,9 +161,7 @@ namespace Crawlspace2MP
                 SetLabel(_copyCodeButton, (Time.realtimeSinceStartup - _copiedTime) < 2f ? "COPIED" : "COPY CODE");
         }
 
-        // =====================================================================
-        // BUILD UI
-        // =====================================================================
+        // --- Building the panel ---
 
         private void CreateUI()
         {
@@ -253,7 +252,7 @@ namespace Crawlspace2MP
             _tutorialHint.color = C_WARN;
             _tutorialHint.gameObject.SetActive(false);
 
-            // Disconnected state: prominent host/join actions, then joinable friends.
+            // Not connected: host and join, then friends with a game to join.
             _notConnectedPanel = MkPanel(br, "NotConnected");
             _notConnectedPanel.AddComponent<LayoutElement>().flexibleHeight = 1;
             var ncrt = _notConnectedPanel.GetComponent<RectTransform>();
@@ -289,6 +288,12 @@ namespace Crawlspace2MP
             _hostPrivacyButton = MkBtn(setupRow.GetComponent<RectTransform>(), "FRIENDS ONLY", C_BTN, 32,
                 () => _hostFriendsOnly = !_hostFriendsOnly);
             _hostPrivacyButton.GetComponent<LayoutElement>().preferredWidth = 170;
+            _networkButton = MkBtn(setupRow.GetComponent<RectTransform>(), "NETWORK", C_BTN, 32, () =>
+            {
+                _manager.SwitchTransport();
+                RefreshFriendsList();
+            });
+            _networkButton.GetComponent<LayoutElement>().preferredWidth = 200;
 
             var hostRow = MkObj("HostRow", ncrt);
             var hostLayout = hostRow.AddComponent<HorizontalLayoutGroup>();
@@ -296,7 +301,7 @@ namespace Crawlspace2MP
             hostLayout.childForceExpandWidth = true; hostLayout.childForceExpandHeight = false;
             hostRow.AddComponent<LayoutElement>().preferredHeight = 42;
 
-            _hostButton = MkBtn(hostRow.GetComponent<RectTransform>(), "HOST GAME", C_HOST, 42, () =>
+            MkBtn(hostRow.GetComponent<RectTransform>(), "HOST GAME", C_HOST, 42, () =>
             {
                 if (_manager.IsRunning || _manager.IsJoining)
                     _manager.DisconnectFromLobby();
@@ -322,7 +327,7 @@ namespace Crawlspace2MP
                     return;
                 }
 
-                string currentLobby = _manager.Steam?.GetLobbyId() ?? "";
+                string currentLobby = _manager.Network?.GetLobbyId() ?? "";
                 string lastLobby = _manager.LastLobbyId ?? "";
                 string idStr = lobbyId.ToString();
                 if (idStr == currentLobby || idStr == lastLobby)
@@ -331,9 +336,17 @@ namespace Crawlspace2MP
                     return;
                 }
 
-                _manager.Steam?.JoinFriendGame(lobbyId);
+                _manager.Network?.JoinLobby(lobbyId.ToString());
                 _manager.StatusMessage = "Joining from code...";
             });
+
+            // A headset has no keyboard, and on Quest there is no practical way to paste a code either.
+            _enterCodeButton = MkBtn(hostRow.GetComponent<RectTransform>(), "ENTER CODE", C_BTN, 42, () =>
+            {
+                _codeEntryOpen = !_codeEntryOpen;
+                _typedCode = "";
+            });
+            BuildCodeEntry(ncrt);
 
             AddLine(ncrt);
             _friendsHeaderText = AddLabel(ncrt, "FRIENDS PLAYING", 14, TextAnchor.MiddleLeft, 22);
@@ -341,7 +354,7 @@ namespace Crawlspace2MP
             BuildScrollList(ncrt, out _friendsPanel, out _friendsScroll, out _friendsScrollContent, 0);
             _friendsPanel.GetComponent<LayoutElement>().flexibleHeight = 1;
 
-            // Connected state: lobby/voice controls, shareable code, and invite list.
+            // Connected: voice, the code to share, and friends to invite.
             _connectedPanel = MkPanel(br, "Connected");
             _connectedPanel.AddComponent<LayoutElement>().flexibleHeight = 1;
             var crt2 = _connectedPanel.GetComponent<RectTransform>();
@@ -367,7 +380,7 @@ namespace Crawlspace2MP
                     Plugin.LogDebug($"[Voice] Local voice chat {(_manager.VoiceChat.Enabled ? "enabled" : "disabled")}");
                 }
             });
-            _disconnectButton = MkBtn(actionRow.GetComponent<RectTransform>(), "LEAVE", C_DC, 40,
+            MkBtn(actionRow.GetComponent<RectTransform>(), "LEAVE", C_DC, 40,
                 () => _manager.DisconnectFromLobby());
 
             var micInfoRow = MkObj("MicInfoRow", crt2);
@@ -409,7 +422,7 @@ namespace Crawlspace2MP
 
             BuildModifiersPanel(crt);
 
-            // Joining state remains explicit and provides a large, easy-to-hit cancel action.
+            // Joining: a large cancel button that is easy to hit.
             _joiningPanel = MkPanel(br, "Joining");
             _joiningPanel.AddComponent<LayoutElement>().flexibleHeight = 1;
             var joiningText = AddLabel(_joiningPanel.GetComponent<RectTransform>(),
@@ -558,7 +571,7 @@ namespace Crawlspace2MP
             _copyCodeButton = MkBtn(_lobbyCodePanel.GetComponent<RectTransform>(),
                 "COPY CODE", C_BTN, 40, () =>
                 {
-                    string code = _manager.Steam?.GetLobbyId() ?? "";
+                    string code = _manager.Network?.GetLobbyId() ?? "";
                     if (!string.IsNullOrEmpty(code))
                     {
                         GUIUtility.systemCopyBuffer = code;
@@ -578,7 +591,7 @@ namespace Crawlspace2MP
         }
 
         private Text AddCompactVolumeControl(RectTransform parent, string label,
-            UnityEngine.Events.UnityAction decrease, UnityEngine.Events.UnityAction increase)
+            UiAction decrease, UiAction increase)
         {
             var group = MkObj(label + "Volume", parent);
             var groupLayout = group.AddComponent<HorizontalLayoutGroup>();
@@ -655,6 +668,54 @@ namespace Crawlspace2MP
                 _receiveVolumeText.text = voice.ReceiveGainLabel;
         }
 
+        private const int TypedCodeLength = 8;
+
+        private void BuildCodeEntry(RectTransform parent)
+        {
+            _codeEntryPanel = MkObj("CodeEntry", parent);
+            var column = _codeEntryPanel.AddComponent<VerticalLayoutGroup>();
+            column.spacing = 5; column.childControlWidth = true; column.childControlHeight = true;
+            column.childForceExpandWidth = true; column.childForceExpandHeight = false;
+            var panel = _codeEntryPanel.GetComponent<RectTransform>();
+            _codeEntryText = AddLabel(panel, "", 24, TextAnchor.MiddleCenter, 34);
+            _codeEntryText.color = C_ACCENT;
+            foreach (string digits in new[] { "12345", "67890" })
+            {
+                var row = MkCodeRow(panel);
+                foreach (char digit in digits)
+                {
+                    char d = digit;
+                    MkBtn(row, d.ToString(), C_BTN, 42, () => { if (_typedCode.Length < TypedCodeLength) _typedCode += d; });
+                }
+            }
+            var last = MkCodeRow(panel);
+            MkBtn(last, "DELETE", C_BTN, 42, () =>
+            {
+                if (_typedCode.Length > 0) _typedCode = _typedCode.Substring(0, _typedCode.Length - 1);
+            });
+            MkBtn(last, "JOIN", C_JOIN, 42, () =>
+            {
+                if (_typedCode.Length != TypedCodeLength) { _manager.StatusMessage = $"A code has {TypedCodeLength} digits"; return; }
+                if (_manager.IsRunning || _manager.IsJoining) return;
+                string code = _typedCode;
+                _typedCode = "";
+                _codeEntryOpen = false;
+                _manager.StatusMessage = "Joining from code...";
+                _manager.Network?.JoinLobby(code);
+            });
+            _codeEntryPanel.SetActive(false);
+        }
+
+        private RectTransform MkCodeRow(RectTransform parent)
+        {
+            var row = MkObj("Row", parent);
+            var layout = row.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = 5; layout.childControlWidth = true; layout.childControlHeight = true;
+            layout.childForceExpandWidth = true; layout.childForceExpandHeight = false;
+            row.AddComponent<LayoutElement>().preferredHeight = 42;
+            return row.GetComponent<RectTransform>();
+        }
+
         private void BuildScrollList(RectTransform parent, out GameObject panel,
             out ScrollRect scroll, out GameObject content, float height)
         {
@@ -663,7 +724,7 @@ namespace Crawlspace2MP
             if (height > 0) le.preferredHeight = height;
             le.flexibleHeight = 0;
 
-            // RectMask2D clips children without needing a visible Image
+            // RectMask2D clips without a visible image
             panel.AddComponent<RectMask2D>();
 
             scroll = panel.AddComponent<ScrollRect>();
@@ -685,9 +746,7 @@ namespace Crawlspace2MP
             scroll.content = cr;
         }
 
-        // =====================================================================
-        // LASER POINTER (renders ON TOP of UI)
-        // =====================================================================
+        // --- Laser pointer ---
 
         private Transform _rightHand;
         private LineRenderer _laserLine;
@@ -710,14 +769,14 @@ namespace Crawlspace2MP
                 _laserLine.startWidth = 0.003f; _laserLine.endWidth = 0.001f;
                 _laserLine.positionCount = 2; _laserLine.useWorldSpace = true;
 
-                // Use Overlay shader so laser renders on top of everything including UI
+                // The overlay shader draws the laser on top of the panel
                 var mat = new Material(Shader.Find("UI/Default") ?? Shader.Find("Sprites/Default"));
                 mat.color = Color.white;
-                mat.renderQueue = 4000; // Above UI (3000) and transparent (3000)
+                mat.renderQueue = 4000;
                 _laserLine.material = mat;
                 _laserLine.startColor = Color.white;
                 _laserLine.endColor = Color.white;
-                _laserLine.sortingOrder = 200; // Above canvas sortingOrder (100)
+                _laserLine.sortingOrder = 200;
 
                 _laserDot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 _laserDot.name = "MP_Dot";
@@ -748,12 +807,7 @@ namespace Crawlspace2MP
         {
             try
             {
-                foreach (var mb in UnityEngine.Object.FindObjectsOfType<MonoBehaviour>())
-                    if (mb.GetType().Name == "OVRCameraRig")
-                    {
-                        var rh = mb.GetType().GetProperty("rightHandAnchor")?.GetValue(mb) as Transform;
-                        if (rh != null) return rh;
-                    }
+                if (CameraRig.TryFind(out _, out _, out var rh) && rh != null) return rh;
             } catch { }
             try
             {
@@ -801,7 +855,7 @@ namespace Crawlspace2MP
                 _laserLine.SetPosition(0, origin);
                 _laserLine.SetPosition(1, hitPt);
                 _laserDot.SetActive(true);
-                // Offset dot slightly toward camera so it renders in front of the panel
+                // Slightly in front of the panel
                 _laserDot.transform.position = hitPt + (_canvas.GetComponent<RectTransform>().forward * 0.001f);
                 DoHover(hitObj);
 
@@ -845,12 +899,7 @@ namespace Crawlspace2MP
 
         private bool ReadTrigger()
         {
-            var devs = new List<InputDevice>();
-            InputDevices.GetDevicesAtXRNode(XRNode.RightHand, devs);
-            foreach (var d in devs)
-                if (d.TryGetFeatureValue(CommonUsages.trigger, out float v))
-                    return v > 0.5f;
-            return false;
+            return XrInput.TryGetRightTrigger(out float value) && value > 0.5f;
         }
 
         private void DoThumbScroll()
@@ -862,16 +911,9 @@ namespace Crawlspace2MP
                 active = _inviteFriendsScroll;
             if (active == null) return;
 
-            var devs = new List<InputDevice>();
-            InputDevices.GetDevicesAtXRNode(XRNode.RightHand, devs);
-            foreach (var d in devs)
-                if (d.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 a))
-                {
-                    if (Mathf.Abs(a.y) > 0.2f)
-                        active.verticalNormalizedPosition = Mathf.Clamp01(
-                            active.verticalNormalizedPosition + a.y * Time.deltaTime * 2f);
-                    break;
-                }
+            if (XrInput.TryGetRightStick(out Vector2 stick) && Mathf.Abs(stick.y) > 0.2f)
+                active.verticalNormalizedPosition = Mathf.Clamp01(
+                    active.verticalNormalizedPosition + stick.y * Time.deltaTime * 2f);
         }
 
         private GameObject FindHitGraphic(Vector3 wp)
@@ -911,7 +953,7 @@ namespace Crawlspace2MP
             if (button == null) return;
             bool darkButton = button.colors.normalColor.grayscale < 0.5f;
             Color background = hovered ? C_HOVER : button.colors.normalColor;
-            var image = button.targetGraphic as Image;
+            var image = button.GetComponent<Image>();
             if (image != null) image.color = background;
 
             var outline = button.GetComponent<Outline>();
@@ -923,9 +965,7 @@ namespace Crawlspace2MP
                 label.color = hovered ? Color.white : (darkButton ? C_TEXT : Color.black);
         }
 
-        // =====================================================================
-        // REFRESH STATE
-        // =====================================================================
+        // --- Refreshing ---
 
         private void RefreshUI()
         {
@@ -935,27 +975,50 @@ namespace Crawlspace2MP
             bool joining = _manager.IsJoining;
 
             if (_playerNameText != null)
-                _playerNameText.text = _manager.Steam?.GetPlayerName() ?? "";
+                _playerNameText.text = _manager.Network?.GetPlayerName() ?? "";
+
+            bool online = _manager.Network != null && _manager.Network.Kind == TransportKind.Online;
 
             if (!running && !joining)
             {
                 if (_hostPlayerCapText != null) _hostPlayerCapText.text = _hostPlayerCap.ToString();
                 if (_hostPrivacyButton != null)
-                    SetLabel(_hostPrivacyButton, _hostFriendsOnly ? "FRIENDS ONLY" : "INVITE ONLY");
+                {
+                    SetLabel(_hostPrivacyButton, online ? (_hostFriendsOnly ? "CODE ONLY" : "PUBLIC")
+                        : _hostFriendsOnly ? "FRIENDS ONLY" : "INVITE ONLY");
+                    _hostPrivacyButton.gameObject.SetActive(_manager.Network != null && _manager.Network.Kind != TransportKind.Wifi);
+                }
+                if (_enterCodeButton != null)
+                {
+                    bool typing = online && _codeEntryOpen;
+                    SetLabel(_enterCodeButton, typing ? "CLOSE KEYPAD" : "ENTER CODE");
+                    _enterCodeButton.gameObject.SetActive(online);
+#if QUEST
+                    _pasteJoinButton.gameObject.SetActive(false);
+#endif
+                    _codeEntryPanel.SetActive(typing);
+                    _friendsPanel.SetActive(!typing);
+                    _friendsHeaderText.gameObject.SetActive(!typing);
+                    if (typing) _codeEntryText.text = _typedCode.PadRight(TypedCodeLength, '-');
+                }
+                if (_networkButton != null)
+                {
+                    SetLabel(_networkButton, $"NETWORK: {_manager.Network?.DisplayName.ToUpperInvariant()}");
+                    _networkButton.interactable = _manager.CanSwitchTransport;
+                }
             }
 
             if (_statusText != null)
             {
                 string s = _manager.StatusMessage ?? string.Empty;
-                
-                // Track when status changes for auto-clear
+
                 if (s != _lastStatusMsg)
                 {
                     _lastStatusMsg = s;
                     _statusSetTime = Time.realtimeSinceStartup;
                 }
-                
-                // Auto-clear status after 5 seconds
+
+                // Goes away after 5 seconds
                 if (!string.IsNullOrEmpty(s) && Time.realtimeSinceStartup - _statusSetTime > 5f)
                 {
                     _manager.StatusMessage = "";
@@ -964,7 +1027,7 @@ namespace Crawlspace2MP
 
                 if (_statusCard != null)
                     _statusCard.SetActive(!string.IsNullOrEmpty(s) || joining);
-                
+
                 if (running && !string.IsNullOrEmpty(s))
                 {
                     _statusText.text = s;
@@ -975,7 +1038,7 @@ namespace Crawlspace2MP
                         : joining ? "CONNECTING TO LOBBY..."
                         : string.Empty;
                 }
-                
+
                 if (s.IndexOf("joined", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     s.IndexOf("created", System.StringComparison.OrdinalIgnoreCase) >= 0)
                     _statusText.color = C_OK;
@@ -1082,7 +1145,7 @@ namespace Crawlspace2MP
                         : "Living players cannot hear ghosts. Ghosts can still hear living players.";
                 if (_connectedPlayersText != null)
                 {
-                    int total = (_manager.Steam?.ConnectedPeerCount ?? 0) + 1;
+                    int total = (_manager.Network?.ConnectedPeerCount ?? 0) + 1;
                     _connectedPlayersText.text = host
                         ? $"HOST  •  {total} CONNECTED"
                         : $"GUEST  •  {total} CONNECTED";
@@ -1094,7 +1157,7 @@ namespace Crawlspace2MP
 
                 if (_showLobbyCode && _lobbyCodeText != null)
                 {
-                    _lobbyCodeText.text = _manager.Steam?.GetLobbyId() ?? "";
+                    _lobbyCodeText.text = _manager.Network?.GetLobbyId() ?? "";
                     _lobbyCodeText.gameObject.SetActive(true);
                 }
                 else if (_lobbyCodeText != null)
@@ -1102,7 +1165,7 @@ namespace Crawlspace2MP
 
                 if (_showCodeButton != null)
                     SetLabel(_showCodeButton, _showLobbyCode ? "HIDE CODE" : "SHOW CODE");
-                
+
                 if (_voiceToggleButton != null)
                 {
                     bool voiceOn = _manager.VoiceChat?.Enabled ?? false;
@@ -1110,13 +1173,17 @@ namespace Crawlspace2MP
                 }
 
                 RefreshVolumeLabels();
-                
+
                 if (_micInfoText != null)
                 {
+#if QUEST
+                    string micName = "Headset microphone";
+#else
                     string micName = "Default";
                     var devices = Microphone.devices;
                     if (devices != null && devices.Length > 0)
                         micName = devices[0];
+#endif
                     _micInfoText.text = $"INPUT: {micName}";
                 }
             }
@@ -1141,8 +1208,8 @@ namespace Crawlspace2MP
                 Plugin.LogDebug($"[Ready] Scene changed to {sceneName}; ready-door label placement will be refreshed");
             }
             bool inHome = sceneName.Equals("Home", StringComparison.OrdinalIgnoreCase);
-            bool shouldShow = inHome && manager?.Steam != null && manager.Steam.IsRunning &&
-                manager.Steam.IsInLobby && sync != null && !sync.GauntletWipeInProgress;
+            bool shouldShow = inHome && manager?.Network != null && manager.Network.IsRunning &&
+                manager.Network.IsInLobby && sync != null && !sync.GauntletWipeInProgress;
             if (!shouldShow)
             {
                 if (_readyDoorLabelRoot != null) Destroy(_readyDoorLabelRoot);
@@ -1162,8 +1229,8 @@ namespace Crawlspace2MP
 
             if (_readyDoorLabelRoot == null)
             {
-                _readyDoorLabelRoot = new GameObject("Crawlspace2MP_ReadyDoorLabel", typeof(RectTransform), typeof(Canvas));
-                _readyDoorCanvas = _readyDoorLabelRoot.GetComponent<Canvas>();
+                _readyDoorLabelRoot = UiObject.Create("Crawlspace2MP_ReadyDoorLabel");
+                _readyDoorCanvas = _readyDoorLabelRoot.AddComponent<Canvas>();
                 _readyDoorCanvas.renderMode = RenderMode.WorldSpace;
                 _readyDoorCanvas.overrideSorting = true;
                 _readyDoorCanvas.sortingOrder = 100;
@@ -1171,7 +1238,8 @@ namespace Crawlspace2MP
                 canvasRect.sizeDelta = new Vector2(360f, 84f);
                 canvasRect.localScale = Vector3.one * 0.0008f;
 
-                var textObject = new GameObject("ReadyText", typeof(RectTransform), typeof(CanvasRenderer));
+                var textObject = UiObject.Create("ReadyText");
+                textObject.AddComponent<CanvasRenderer>();
                 textObject.transform.SetParent(_readyDoorLabelRoot.transform, false);
                 var textRect = textObject.GetComponent<RectTransform>();
                 textRect.anchorMin = Vector2.zero;
@@ -1197,8 +1265,8 @@ namespace Crawlspace2MP
                     ? doorCollider.bounds
                     : new Bounds(_readyDoorTarget.transform.position, Vector3.one);
                 var camera = Camera.main;
-                var headCollider = GorillaLocomotion.Player.Instance != null
-                    ? GorillaLocomotion.Player.Instance.headCollider
+                var headCollider = GorillaPlayer.Instance != null
+                    ? GorillaPlayer.Instance.headCollider
                     : null;
                 Vector3 viewPosition = headCollider != null
                     ? headCollider.transform.position
@@ -1246,24 +1314,26 @@ namespace Crawlspace2MP
             }
         }
 
-        // =====================================================================
-        // FRIENDS LIST
-        // =====================================================================
+        // --- Friends list ---
 
         private void RefreshFriendsList()
         {
             _lastFriendsRefresh = Time.realtimeSinceStartup;
-            if (_manager?.Steam == null) return;
+            if (_manager?.Network == null) return;
+            var kind = _manager.Network.Kind;
+            bool steamFriends = kind == TransportKind.Steam, viaInternet = kind == TransportKind.Online;
 
             if (_friendsScrollContent != null)
             {
                 foreach (var e in _friendEntries) if (e != null) Destroy(e);
                 _friendEntries.Clear();
 
-                var playing = _manager.Steam.GetFriendsPlayingGame();
+                var playing = _manager.Network.GetJoinableGames();
                 if (_friendsHeaderText != null)
-                    _friendsHeaderText.text = playing.Count > 0
-                        ? $"FRIENDS PLAYING  /  {playing.Count}" : "FRIENDS PLAYING";
+                {
+                    string heading = steamFriends ? "FRIENDS PLAYING" : viaInternet ? "PUBLIC GAMES" : "GAMES ON YOUR WI-FI";
+                    _friendsHeaderText.text = playing.Count > 0 ? $"{heading}  /  {playing.Count}" : heading;
+                }
 
                 if (playing.Count == 0)
                 {
@@ -1273,7 +1343,8 @@ namespace Crawlspace2MP
                     t.font = GetFont(); t.fontSize = 14;
                     t.richText = false;
                     t.alignment = TextAlignmentOptions.Midline; t.color = C_DIM;
-                    t.text = "No friends playing Crawlspace 2";
+                    t.text = steamFriends ? "No friends playing Crawlspace 2"
+                        : viaInternet ? "No public games right now. Host one, or enter a friend's code" : "Searching for games on this network...";
                     _friendEntries.Add(empty);
                 }
                 else
@@ -1289,9 +1360,9 @@ namespace Crawlspace2MP
                 foreach (var e in _inviteEntries) if (e != null) Destroy(e);
                 _inviteEntries.Clear();
 
-                var online = _manager.Steam.GetAllOnlineFriends();
+                var online = _manager.Network.GetInvitablePlayers();
                 if (_inviteHeaderText != null)
-                    _inviteHeaderText.text = $"INVITE FRIENDS  /  {online.Count} ONLINE";
+                    _inviteHeaderText.text = steamFriends ? $"INVITE FRIENDS  /  {online.Count} ONLINE" : "PLAYERS JOIN FROM THEIR OWN MENU";
 
                 if (online.Count == 0)
                 {
@@ -1301,7 +1372,8 @@ namespace Crawlspace2MP
                     t.font = GetFont(); t.fontSize = 14;
                     t.richText = false;
                     t.alignment = TextAlignmentOptions.Midline; t.color = C_DIM;
-                    t.text = "No friends online";
+                    t.text = steamFriends ? "No friends online"
+                        : viaInternet ? "Send your friends the code (SHOW CODE)" : "This game shows up on every device on this Wi-Fi";
                     _inviteEntries.Add(empty);
                 }
                 else
@@ -1313,7 +1385,7 @@ namespace Crawlspace2MP
             }
         }
 
-        private GameObject MkFriendRow(SteamTransport.FriendGameInfo friend, bool alt,
+        private GameObject MkFriendRow(JoinableGame friend, bool alt,
             bool inviteMode, RectTransform parent)
         {
             var entry = MkObj($"F_{friend.Name}", parent);
@@ -1348,7 +1420,7 @@ namespace Crawlspace2MP
                 nameText.color = friend.IsInGame ? C_OK : C_TEXT;
                 stText.text = friend.IsInGame ? "In Game" : "Online";
 
-                ulong fid = friend.SteamId;
+                ulong fid = friend.PlayerId;
                 string fname = friend.Name;
                 bool recent = _inviteSentTime.ContainsKey(fid) &&
                     (Time.realtimeSinceStartup - _inviteSentTime[fid]) < 10f;
@@ -1356,7 +1428,7 @@ namespace Crawlspace2MP
                 var btn = MkBtn(entry.GetComponent<RectTransform>(),
                     recent ? "SENT" : "INVITE", C_INVITE, 34, () =>
                     {
-                        bool ok = _manager.Steam.InviteFriend(new Steamworks.SteamId { Value = fid });
+                        bool ok = _manager.Network.InvitePlayer(fid);
                         if (ok) { _inviteSentTime[fid] = Time.realtimeSinceStartup; _manager.StatusMessage = $"Invited {fname}"; }
                         else _manager.StatusMessage = $"Failed to invite {fname}";
                     });
@@ -1375,7 +1447,7 @@ namespace Crawlspace2MP
                     var btn = MkBtn(entry.GetComponent<RectTransform>(),
                         "JOIN", C_JOIN, 34, () =>
                         {
-                            _manager.Steam?.JoinFriendGame(lid);
+                            _manager.Network?.JoinLobby(lid.ToString());
                             _manager.StatusMessage = $"Joining {fname}...";
                         });
                     btn.gameObject.AddComponent<LayoutElement>().preferredWidth = 96;
@@ -1384,13 +1456,11 @@ namespace Crawlspace2MP
             return entry;
         }
 
-        // =====================================================================
-        // HELPERS
-        // =====================================================================
+        // --- Helpers ---
 
         private GameObject MkObj(string name, RectTransform parent)
         {
-            var o = new GameObject(name, typeof(RectTransform));
+            var o = UiObject.Create(name);
             o.transform.SetParent(parent, false);
             return o;
         }
@@ -1449,7 +1519,7 @@ namespace Crawlspace2MP
         }
 
         private Button MkBtn(RectTransform parent, string label, Color bg, float h,
-            UnityEngine.Events.UnityAction click)
+            UiAction click)
         {
             var o = MkObj("Btn", parent);
             o.AddComponent<LayoutElement>().preferredHeight = h;
@@ -1629,7 +1699,11 @@ namespace Crawlspace2MP
 
                 if (fallbacks == null)
                 {
+#if QUEST
+                    fallbacks = new Il2CppSystem.Collections.Generic.List<TMP_FontAsset>();
+#else
                     fallbacks = new List<TMP_FontAsset>();
+#endif
                     primaryFont.fallbackFontAssetTable = fallbacks;
                 }
                 if (!fallbacks.Contains(_bundledUnicodeFallbackFontAsset))
@@ -1656,7 +1730,7 @@ namespace Crawlspace2MP
             Plugin.LogDebug($"[Ready] Captured exit-door TMP font '{_exitDoorFontAsset.name}' for the ready indicator");
         }
 
-        private void OnDestroy()
+        protected override void OnDestroy()
         {
             if (_panelRoot) Destroy(_panelRoot);
             if (_laserObj) Destroy(_laserObj);
@@ -1664,4 +1738,3 @@ namespace Crawlspace2MP
         }
     }
 }
-

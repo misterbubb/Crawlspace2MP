@@ -1,13 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Steamworks;
 using UnityEngine;
-using UnityEngine.AI;
 using UnityEngine.SceneManagement;
-using UnityEngine.Video;
-using GorillaLocomotion;
-using TMPro;
 using Object = UnityEngine.Object;
 
 namespace Crawlspace2MP
@@ -24,19 +19,19 @@ namespace Crawlspace2MP
 
         public bool SetLocalDoorReady(bool ready)
         {
-            if (_steam == null || !_steam.IsRunning || !_steam.IsInLobby ||
+            if (_network == null || !_network.IsRunning || !_network.IsInLobby ||
                 !SceneManager.GetActiveScene().name.Equals("Home", StringComparison.OrdinalIgnoreCase) ||
                 _gauntletWipeInProgress)
                 return false;
 
             if (_localReadyForNight == ready)
             {
-                if (ready && _steam.IsHost) TryStartNightWhenReady();
+                if (ready && _network.IsHost) TryStartNightWhenReady();
                 return true;
             }
             _localReadyForNight = ready;
 
-            if (_steam.IsHost)
+            if (_network.IsHost)
             {
                 _localReadyConfirmed = ready;
                 if (!ready) _nightStartRequested = false;
@@ -60,7 +55,7 @@ namespace Crawlspace2MP
 
         private void HandleReadyRequest(int peerId, PacketReader reader)
         {
-            if (_steam == null || !_steam.IsHost ||
+            if (_network == null || !_network.IsHost ||
                 reader.AvailableBytes < 5 ||
                 !SceneManager.GetActiveScene().name.Equals("Home", StringComparison.OrdinalIgnoreCase) ||
                 !_connectedPeerIds.Contains(peerId) || !_remotePlayers.ContainsKey(peerId))
@@ -81,7 +76,7 @@ namespace Crawlspace2MP
 
         private void SendReadyStatus(int peerId = -1)
         {
-            if (_steam == null || !_steam.IsRunning || !_steam.IsHost) return;
+            if (_network == null || !_network.IsRunning || !_network.IsHost) return;
             if (peerId >= 0)
             {
                 SendReadyStatusToPeer(peerId);
@@ -100,12 +95,12 @@ namespace Crawlspace2MP
             _writer.Put(calenderControl.nightSelected);
             _writer.Put(_readyPeers.Contains(peerId));
             byte[] data = _writer.GetBytes();
-            _steam.SendTo(peerId, data, true);
+            _network.SendTo(peerId, data, true);
         }
 
         private void HandleReadyStatus(PacketReader reader)
         {
-            if (_steam == null || _steam.IsHost || reader.AvailableBytes < 13) return;
+            if (_network == null || _network.IsHost || reader.AvailableBytes < 13) return;
             int readyCount = reader.GetInt();
             int totalCount = reader.GetInt();
             int night = reader.GetInt();
@@ -140,7 +135,7 @@ namespace Crawlspace2MP
 
         private void SendReadyRequest(bool ready)
         {
-            if (_steam == null || _steam.IsHost) return;
+            if (_network == null || _network.IsHost) return;
             _writer.Reset();
             _writer.Put(MpPacketType.ReadyRequest);
             _writer.Put(calenderControl.nightSelected);
@@ -148,9 +143,9 @@ namespace Crawlspace2MP
             byte[] data = _writer.GetBytes();
             foreach (int peerId in _connectedPeerIds)
             {
-                if (_steam.IsPeerHost(peerId))
+                if (_network.IsPeerHost(peerId))
                 {
-                    _steam.SendTo(peerId, data, true);
+                    _network.SendTo(peerId, data, true);
                     _lastReadyRequestTime = Time.realtimeSinceStartup;
                     break;
                 }
@@ -159,8 +154,8 @@ namespace Crawlspace2MP
 
         private void RetryReadyRequestIfNeeded()
         {
-            if (_steam == null || _steam.IsHost || !_localReadyForNight || _localReadyConfirmed ||
-                !_steam.IsRunning || !SceneManager.GetActiveScene().name.Equals("Home", StringComparison.OrdinalIgnoreCase) ||
+            if (_network == null || _network.IsHost || !_localReadyForNight || _localReadyConfirmed ||
+                !_network.IsRunning || !SceneManager.GetActiveScene().name.Equals("Home", StringComparison.OrdinalIgnoreCase) ||
                 Time.realtimeSinceStartup - _lastReadyRequestTime < 1f)
                 return;
             _lastReadyRequestTime = Time.realtimeSinceStartup;
@@ -176,13 +171,13 @@ namespace Crawlspace2MP
             _remoteReadyNight = calenderControl.nightSelected;
             _nightStartRequested = false;
             _lastReadyRequestTime = 0f;
-            if (broadcast && _steam != null && _steam.IsHost)
+            if (broadcast && _network != null && _network.IsHost)
                 SendReadyStatus();
         }
 
         private void TryStartNightWhenReady()
         {
-            if (_nightStartRequested || !_steam.IsHost || !AllPlayersReadyForNight ||
+            if (_nightStartRequested || !_network.IsHost || !AllPlayersReadyForNight ||
                 calenderControl.nightSelected <= 0 ||
                 !SceneManager.GetActiveScene().name.Equals("Home", StringComparison.OrdinalIgnoreCase))
                 return;
@@ -222,7 +217,7 @@ namespace Crawlspace2MP
 
         private void HandleReadyNightStart(int peerId, PacketReader reader)
         {
-            if (_steam.IsHost || !_steam.IsPeerHost(peerId)) return;
+            if (_network.IsHost || !_network.IsPeerHost(peerId)) return;
 
             string sceneName = reader.GetString();
             int night = reader.GetInt();
@@ -273,7 +268,7 @@ namespace Crawlspace2MP
 
         public bool SetActiveGameMode(string modeId)
         {
-            if (!CanEditModifiers || !_steam.IsInLobby || !GameModeRegistry.Exists(modeId)) return false;
+            if (!CanEditModifiers || !_network.IsInLobby || !GameModeRegistry.Exists(modeId)) return false;
             modeId = string.IsNullOrWhiteSpace(modeId) ? GameModeRegistry.StandardId : modeId;
             if (string.Equals(_activeGameModeId, modeId, StringComparison.OrdinalIgnoreCase)) return true;
             if (!IsModeAvailableToAllPeers(modeId))
@@ -357,8 +352,8 @@ namespace Crawlspace2MP
 
         private GameModeContext CreateGameModeContext()
         {
-            int playerCount = (_steam?.ConnectedPeerCount ?? 0) + (_steam != null && _steam.IsRunning ? 1 : 0);
-            return new GameModeContext(_steam?.IsHost ?? false, _steam?.IsRunning ?? false, playerCount,
+            int playerCount = (_network?.ConnectedPeerCount ?? 0) + (_network != null && _network.IsRunning ? 1 : 0);
+            return new GameModeContext(_network?.IsHost ?? false, _network?.IsRunning ?? false, playerCount,
                 SceneManager.GetActiveScene().name,
                 message => { if (MPManager.Instance != null) MPManager.Instance.StatusMessage = message; },
                 SendGameModeRequestToHost, BroadcastGameModeData);
@@ -366,10 +361,10 @@ namespace Crawlspace2MP
 
         private void SendGameModeRequestToHost(byte[] payload)
         {
-            if (_steam == null || !_steam.IsRunning || _steam.IsHost || payload == null || payload.Length > 4096) return;
+            if (_network == null || !_network.IsRunning || _network.IsHost || payload == null || payload.Length > 4096) return;
             foreach (int peerId in _connectedPeerIds)
             {
-                if (!_steam.IsPeerHost(peerId)) continue;
+                if (!_network.IsPeerHost(peerId)) continue;
                 SendGameModeData(peerId, true, payload);
                 return;
             }
@@ -377,7 +372,7 @@ namespace Crawlspace2MP
 
         private void BroadcastGameModeData(byte[] payload)
         {
-            if (_steam == null || !_steam.IsRunning || !_steam.IsHost || payload == null || payload.Length > 4096) return;
+            if (_network == null || !_network.IsRunning || !_network.IsHost || payload == null || payload.Length > 4096) return;
             _writer.Reset();
             _writer.Put(MpPacketType.GameModeData);
             _writer.Put(false);
@@ -393,7 +388,7 @@ namespace Crawlspace2MP
             _writer.Put(request);
             _writer.Put(payload.Length);
             foreach (byte value in payload) _writer.Put(value);
-            _steam.SendTo(peerId, _writer.GetBytes(), true);
+            _network.SendTo(peerId, _writer.GetBytes(), true);
         }
 
         private void HandleGameModeData(int peerId, PacketReader reader)
@@ -414,9 +409,9 @@ namespace Crawlspace2MP
             }
             if (request)
             {
-                if (!_steam.IsHost || _steam.IsPeerHost(peerId)) return;
+                if (!_network.IsHost || _network.IsPeerHost(peerId)) return;
             }
-            else if (_steam.IsHost || !_steam.IsPeerHost(peerId)) return;
+            else if (_network.IsHost || !_network.IsPeerHost(peerId)) return;
 
             GameModeRegistry.Message(CreateGameModeContext(), peerId, request, payload);
         }
@@ -478,9 +473,7 @@ namespace Crawlspace2MP
             if (calendar == null) calendar = Object.FindObjectOfType<calenderControl>();
             if (calendar == null) return;
 
-            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance |
-                System.Reflection.BindingFlags.NonPublic;
-            var completedField = typeof(calenderControl).GetField("nightsCompleted", flags);
+            var completedField = typeof(calenderControl).GameField("nightsCompleted");
             if (completedField != null)
                 completedField.SetValue(calendar, _gauntletEnabled
                     ? _gauntletNightsCompleted
@@ -498,11 +491,11 @@ namespace Crawlspace2MP
             calendar.setNightText();
         }
 
-        public bool IsGauntletSession => _gauntletEnabled && _steam != null && _steam.IsRunning;
+        public bool IsGauntletSession => _gauntletEnabled && _network != null && _network.IsRunning;
 
         public void RecordGauntletNightCompletion(int nightId)
         {
-            if (!IsGauntletSession || !_steam.IsHost || _gauntletWipeInProgress ||
+            if (!IsGauntletSession || !_network.IsHost || _gauntletWipeInProgress ||
                 _gauntletRestartPhase > 0 || nightId < 1 || nightId > 8)
                 return;
 
@@ -523,7 +516,7 @@ namespace Crawlspace2MP
 
         private void TriggerGauntletWipe(string deathSource, bool localPlayerDying = false, int dyingPeerId = -1)
         {
-            if (!IsGauntletSession || !_steam.IsHost || _gauntletWipeInProgress ||
+            if (!IsGauntletSession || !_network.IsHost || _gauntletWipeInProgress ||
                 !SceneManager.GetActiveScene().name.Contains("Night"))
                 return;
 
@@ -558,7 +551,7 @@ namespace Crawlspace2MP
 
         private void HandleGauntletRestart(int peerId)
         {
-            if (_steam.IsHost || !_steam.IsPeerHost(peerId) || !IsGauntletSession ||
+            if (_network.IsHost || !_network.IsPeerHost(peerId) || !IsGauntletSession ||
                 (!SceneManager.GetActiveScene().name.Contains("Night") &&
                  !SceneManager.GetActiveScene().name.Equals("Home", StringComparison.OrdinalIgnoreCase)))
                 return;
@@ -577,7 +570,7 @@ namespace Crawlspace2MP
 
         private void UpdateGauntletRestart()
         {
-            if (!_gauntletEnabled || !_gauntletWipeInProgress || !_steam.IsRunning || !_steam.IsHost)
+            if (!_gauntletEnabled || !_gauntletWipeInProgress || !_network.IsRunning || !_network.IsHost)
                 return;
 
             _gauntletRestartTimer -= Time.deltaTime;
@@ -608,7 +601,7 @@ namespace Crawlspace2MP
 
         private void SendModifierSettings(int peerId = -1)
         {
-            if (_steam == null || !_steam.IsRunning || !_steam.IsHost) return;
+            if (_network == null || !_network.IsRunning || !_network.IsHost) return;
             _writer.Reset();
             _writer.Put(MpPacketType.ModifierSettings);
             _writer.Put(_cooperativeEscapeChargingEnabled);
@@ -622,13 +615,13 @@ namespace Crawlspace2MP
             _writer.Put(_gauntletRestartTimer);
             _writer.Put(_activeGameModeId);
             byte[] data = _writer.GetBytes();
-            if (peerId >= 0) _steam.SendTo(peerId, data, true);
-            else _steam.SendToAll(data, true);
+            if (peerId >= 0) _network.SendTo(peerId, data, true);
+            else _network.SendToAll(data, true);
         }
 
         private void HandleModifierSettings(int peerId, PacketReader reader)
         {
-            if (_steam.IsHost || !_steam.IsPeerHost(peerId)) return;
+            if (_network.IsHost || !_network.IsPeerHost(peerId)) return;
             bool cooperativeEscape = reader.GetBool();
             bool individualHenry = reader.GetBool();
             bool gauntlet = reader.GetBool();
@@ -683,18 +676,16 @@ namespace Crawlspace2MP
             if (!_individualHenryEnabled || sceneIndex != SceneManager.GetActiveScene().buildIndex)
                 return;
 
-            if (_steam.IsHost)
+            if (_network.IsHost)
             {
-                var transport = _steam as SteamTransport;
-                if (transport == null || ownerId <= 0 || (ulong)ownerId != transport.GetPeerSteamId(peerId) ||
+                if (ownerId <= 0 || (ulong)ownerId != _network.GetPeerPlayerId(peerId) ||
                     !_remotePlayers.TryGetValue(peerId, out var remote) || remote.IsGhost)
                     return;
             }
             else
             {
-                if (!_steam.IsPeerHost(peerId)) return;
-                var transport = _steam as SteamTransport;
-                if (transport != null && (ulong)ownerId == transport.LocalSteamId) return;
+                if (!_network.IsPeerHost(peerId)) return;
+                if ((ulong)ownerId == _network.LocalPlayerId) return;
             }
 
             if (_individualHenrySequences.TryGetValue((ulong)ownerId, out int lastSequence) && sequence <= lastSequence)
@@ -715,7 +706,7 @@ namespace Crawlspace2MP
             ApplyIndividualHenryState((ulong)ownerId, state, snap: false);
 
             // The host is the relay for owned Henry snapshots.
-            if (_steam.IsHost)
+            if (_network.IsHost)
             {
                 _writer.Reset();
                 _writer.Put(MpPacketType.HenryState);
@@ -745,9 +736,9 @@ namespace Crawlspace2MP
             float t = snap || !wasActive ? 1f : Mathf.Clamp01(Time.deltaTime * 14f);
             replica.transform.position = Vector3.Lerp(replica.transform.position, state.Position, t);
             replica.transform.rotation = Quaternion.Slerp(replica.transform.rotation, state.Rotation, t);
-            var resetField = typeof(henryBrain).GetField("resetSwitch", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var resetField = typeof(henryBrain).GameField("resetSwitch");
             resetField?.SetValue(replica, state.Resetting);
-            var chaseField = typeof(henryBrain).GetField("chaseSwitch", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var chaseField = typeof(henryBrain).GameField("chaseSwitch");
             chaseField?.SetValue(replica, state.Chasing);
             SetHenryImage(replica, state.Image);
             bool visibleToGhost = !_localIsGhost || _authoritativeVisibleHenryOwners.Contains(ownerId);
@@ -784,10 +775,9 @@ namespace Crawlspace2MP
 
         private int FindPeerId(ulong ownerId)
         {
-            var transport = _steam as SteamTransport;
-            if (transport == null) return -1;
+            if (_network == null) return -1;
             foreach (int peerId in _connectedPeerIds)
-                if (transport.GetPeerSteamId(peerId) == ownerId) return peerId;
+                if (_network.GetPeerPlayerId(peerId) == ownerId) return peerId;
             return -1;
         }
 
@@ -804,7 +794,5 @@ namespace Crawlspace2MP
             _lastBroadcastExitRequiredTime = -1;
             _lastBroadcastSharedExitContribution = -1;
         }
-
-
     }
 }

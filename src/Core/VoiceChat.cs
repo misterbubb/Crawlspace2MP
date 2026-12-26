@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Steamworks;
 using UnityEngine;
 
 namespace Crawlspace2MP
@@ -8,7 +7,7 @@ namespace Crawlspace2MP
     public class VoiceChat
     {
         public const byte PACKET_VOICE = 200;
-        
+
         public bool Enabled { get; set; } = true;
         public bool PushToTalk { get; set; } = false;
         public float MicrophoneVolume { get; set; } = 1f;
@@ -19,14 +18,14 @@ namespace Crawlspace2MP
             (ReceiveGainDb > 0f ? $"+{Mathf.RoundToInt(ReceiveGainDb)} dB" : $"{Mathf.RoundToInt(ReceiveGainDb)} dB");
         public float MaxDistance { get; set; } = 30f;
         public float MinDistance { get; set; } = 2f;
-        
+
         private bool _isRecording = false;
-        private INetworkTransport _steam;
+        private INetworkTransport _network;
         private Dictionary<int, VoicePlayer> _voicePlayers = new Dictionary<int, VoicePlayer>();
         private readonly HashSet<int> _loggedVoicePeers = new HashSet<int>();
         private readonly HashSet<int> _loggedSuppressedGhostPeers = new HashSet<int>();
         private readonly HashSet<int> _suppressedAudioPeers = new HashSet<int>();
-        private int _steamSampleRate = 0;
+        private IVoiceBackend _backend;
         private PacketWriter _writer = new PacketWriter(1024 * 24);
 
         public void StepReceiveGain(int direction)
@@ -50,57 +49,45 @@ namespace Crawlspace2MP
             else
                 ReceiveGainDb = Mathf.Max(-18f, ReceiveGainDb - 2f);
         }
-        
-        public void Initialize(INetworkTransport steam)
+
+        public void Initialize(INetworkTransport network)
         {
-            _steam = steam;
+            _network = network;
+#if QUEST
+            _backend = new MicrophoneVoiceBackend();
+#else
+            _backend = network.SupportsSteamVoice ? (IVoiceBackend)new SteamVoiceBackend() : new MicrophoneVoiceBackend();
+#endif
         }
-        
-        private void EnsureSteamReady()
-        {
-            if (_steamSampleRate == 0 && SteamClient.IsValid)
-            {
-                try
-                {
-                    _steamSampleRate = (int)SteamUser.OptimalSampleRate;
-                    if (_steamSampleRate == 0) _steamSampleRate = 24000;
-                    Plugin.LogDebug($"[Voice] Steam rate={_steamSampleRate}, Unity rate={AudioSettings.outputSampleRate}");
-                }
-                catch (Exception ex)
-                {
-                    Plugin.Log.LogError($"[Voice] Sample rate error: {ex.Message}");
-                    _steamSampleRate = 24000;
-                }
-            }
-        }
-        
+
         public void Update()
         {
-            if (!Enabled || _steam == null || !_steam.IsConnected) return;
-            EnsureSteamReady();
-            if (_steamSampleRate == 0) return;
+            if (_network == null || !_network.IsConnected) return;
+            // Steam lobbies keep their original behavior: turning the mic off also stops incoming voice.
+            if (!Enabled && _network.SupportsSteamVoice) return;
+            if (_backend.SampleRate == 0) return;
             UpdateRecording();
             UpdateVoicePlayerPositions();
         }
-        
+
         private void UpdateRecording()
         {
-            bool shouldRecord = !PushToTalk;
-            
+            bool shouldRecord = Enabled && !PushToTalk;
+
             if (shouldRecord && !_isRecording)
             {
-                SteamUser.VoiceRecord = true;
+                _backend.SetRecording(true);
                 _isRecording = true;
             }
             else if (!shouldRecord && _isRecording)
             {
-                SteamUser.VoiceRecord = false;
+                _backend.SetRecording(false);
                 _isRecording = false;
             }
-            
-            if (_isRecording && SteamUser.HasVoiceData)
+
+            if (_isRecording)
             {
-                byte[] compressed = SteamUser.ReadVoiceDataBytes();
+                byte[] compressed = _backend.ReadChunk();
                 if (compressed != null && compressed.Length > 0)
                 {
                     _writer.Reset();
@@ -110,15 +97,19 @@ namespace Crawlspace2MP
                     _writer.Put(compressed.Length);
                     for (int i = 0; i < compressed.Length; i++)
                         _writer.Put(compressed[i]);
-                    _steam.SendToAll(_writer.GetBytes(), false);
+                    _network.SendToAll(_writer.GetBytes(), false);
+                    PacketsSent++;
                 }
             }
         }
 
+        internal static int PacketsSent, PacketsReceived;
+
         public void OnVoiceDataReceived(int peerId, PacketReader reader)
         {
-            if (!Enabled) return;
-            EnsureSteamReady();
+            PacketsReceived++;
+            if (!Enabled && _network.SupportsSteamVoice) return;
+            if (_backend.SampleRate == 0) return;
 
             bool senderIsGhost = reader.GetBool();
             var playerSync = MPManager.Instance?.PlayerSync;
@@ -135,14 +126,11 @@ namespace Crawlspace2MP
             int len = reader.GetInt();
             if (len <= 0 || len > 20000 || len > reader.AvailableBytes) return;
             byte[] compressed = reader.GetBytes(len);
-            
-            using (var ms = new System.IO.MemoryStream())
+
             {
-                int written = SteamUser.DecompressVoice(compressed, ms);
-                if (written > 0)
+                byte[] pcm = _backend.Decode(compressed);
+                if (pcm != null)
                 {
-                    byte[] pcm = ms.ToArray();
-                    
                     if (!_voicePlayers.TryGetValue(peerId, out var vp))
                     {
                         vp = CreateVoicePlayer(peerId);
@@ -151,30 +139,30 @@ namespace Crawlspace2MP
                     if (vp != null)
                     {
                         vp.Volume = ReceiveVolume;
-                        vp.QueueAudio(pcm, _steamSampleRate, remoteMicrophoneVolume);
+                        vp.QueueAudio(pcm, _backend.SampleRate, remoteMicrophoneVolume);
                         if (_loggedVoicePeers.Add(peerId))
                             Plugin.LogDebug($"[Voice] First decoded audio queued from peer {peerId}: mic={Mathf.RoundToInt(remoteMicrophoneVolume * 100f)}%, hear={ReceiveGainLabel}, pcmBytes={pcm.Length}");
                     }
                 }
             }
         }
-        
+
         private VoicePlayer CreateVoicePlayer(int peerId)
         {
             var go = new GameObject($"VoicePlayer_{peerId}");
             UnityEngine.Object.DontDestroyOnLoad(go);
-            var vp = go.AddComponent<VoicePlayer>();
+            var vp = ModBehaviour.Attach<VoicePlayer>(go);
             vp.PeerId = peerId;
             vp.MinDistance = MinDistance;
             vp.MaxDistance = MaxDistance;
             return vp;
         }
-        
+
         private void UpdateVoicePlayerPositions()
         {
             var ps = MPManager.Instance?.PlayerSync;
             if (ps == null) return;
-            
+
             List<int> dead = null;
             foreach (var kvp in _voicePlayers)
             {
@@ -198,7 +186,7 @@ namespace Crawlspace2MP
             if (dead != null)
                 foreach (int id in dead) _voicePlayers.Remove(id);
         }
-        
+
         public void OnPeerDisconnected(int peerId)
         {
             _loggedVoicePeers.Remove(peerId);
@@ -211,12 +199,12 @@ namespace Crawlspace2MP
                 _voicePlayers.Remove(peerId);
             }
         }
-        
+
         public void Cleanup()
         {
             if (_isRecording)
             {
-                SteamUser.VoiceRecord = false;
+                _backend.SetRecording(false);
                 _isRecording = false;
             }
             foreach (var vp in _voicePlayers.Values)
@@ -231,9 +219,9 @@ namespace Crawlspace2MP
 
     /// <summary>
     /// Plays voice audio at a 3D position with proper sample rate conversion.
-    /// Uses a streaming ring buffer with resampling from Steam's rate to Unity's rate.
+    /// Uses a streaming ring buffer with resampling from the voice backend's rate to Unity's rate.
     /// </summary>
-    public class VoicePlayer : MonoBehaviour
+    public class VoicePlayer : ModBehaviour
     {
         public int PeerId { get; set; }
         public float Volume
@@ -243,37 +231,39 @@ namespace Crawlspace2MP
         }
         public float MinDistance { get; set; } = 2f;
         public float MaxDistance { get; set; } = 30f;
-        
+
         private AudioSource _audioSource;
         private float _receiveVolume = 1f;
-        
-        // Ring buffer stores RESAMPLED floats ready for Unity playback
+
+        // Holds samples that are already at the playback rate
         private float[] _ringBuffer;
         private volatile int _writePos = 0;
         private volatile int _readPos = 0;
         private volatile int _samplesAvailable = 0;
         private readonly object _lock = new object();
-        
+
         private int _bufferSize;
         private int _outputRate;
-        
-        // Resampling state
+
         private float _resampleStep;
         private float _resampleFrac = 0f;
-        
-        // Jitter buffer
-        private const int JITTER_MS = 20; // 20ms — minimal buffering
+
+        private const int JITTER_MS = 20; // Milliseconds
         private int _jitterSamples;
         private bool _playing = false;
         private float _silenceTimer = 0f;
-        
-        private void Awake()
+
+        protected override void Awake()
         {
+#if QUEST
+            _outputRate = MicrophoneVoiceBackend.Rate;
+#else
             _outputRate = AudioSettings.outputSampleRate;
-            _bufferSize = _outputRate * 2; // 2 seconds ring buffer
+#endif
+            _bufferSize = _outputRate * 2; // 2 seconds
             _ringBuffer = new float[_bufferSize];
             _jitterSamples = _outputRate * JITTER_MS / 1000;
-            
+
             _audioSource = gameObject.AddComponent<AudioSource>();
             _audioSource.spatialBlend = 1f;
             _audioSource.rolloffMode = AudioRolloffMode.Linear;
@@ -284,60 +274,64 @@ namespace Crawlspace2MP
             _audioSource.volume = 1f;
             _audioSource.dopplerLevel = 0f;
             _audioSource.priority = 0;
-            
-            // Shorter clip = less latency. 1024 samples per read chunk.
+
+#if QUEST
+            // A streaming clip would call back into the mod from Unity's audio thread. On IL2CPP it is safer
+            // to fill a looping clip from Update, slightly ahead of where it is playing.
+            _audioSource.clip = AudioClip.Create($"Voice_{PeerId}", _outputRate, 1, _outputRate, false);
+#else
+            // A short clip keeps the delay low
             var clip = AudioClip.Create(
                 $"Voice_{PeerId}", 1024, 1, _outputRate, true, OnAudioRead);
             _audioSource.clip = clip;
+#endif
             _audioSource.Play();
         }
-        
+
         /// <summary>
-        /// Queue PCM data from Steam (16-bit signed mono at Steam's sample rate).
+        /// Queue decoded speech (16-bit signed mono at the given sample rate).
         /// Resamples to Unity's output rate before storing in the ring buffer.
         /// </summary>
         public void QueueAudio(byte[] pcm, int inputRate, float inputVolume = 1f)
         {
             if (pcm == null || pcm.Length < 2) return;
-            
+
             inputVolume = Mathf.Clamp(inputVolume, 0f, 2f);
             _resampleStep = (float)inputRate / _outputRate;
             int inputSamples = pcm.Length / 2;
-            
-            // Pre-convert all input to float
+
             float[] input = new float[inputSamples];
             for (int i = 0; i < inputSamples; i++)
             {
                 short s = (short)(pcm[i * 2] | (pcm[i * 2 + 1] << 8));
                 input[i] = Mathf.Clamp(s / 32768f * inputVolume, -1f, 1f);
             }
-            
-            // Resample and write to ring buffer
+
             lock (_lock)
             {
                 while (_resampleFrac < inputSamples - 1)
                 {
                     int idx = (int)_resampleFrac;
                     float frac = _resampleFrac - idx;
-                    
+
                     float sample;
                     if (idx + 1 < inputSamples)
                         sample = input[idx] * (1f - frac) + input[idx + 1] * frac;
                     else
                         sample = input[idx];
-                    
+
                     _ringBuffer[_writePos] = sample;
                     _writePos = (_writePos + 1) % _bufferSize;
                     if (_samplesAvailable < _bufferSize)
                         _samplesAvailable++;
-                    
+
                     _resampleFrac += _resampleStep;
                 }
-                // Keep fractional remainder for next chunk
+                // Carried over to the next packet
                 _resampleFrac -= (int)_resampleFrac;
                 if (_resampleFrac < 0) _resampleFrac = 0;
             }
-            
+
             _silenceTimer = 0f;
         }
 
@@ -354,9 +348,9 @@ namespace Crawlspace2MP
             }
             _silenceTimer = 0f;
         }
-        
+
         /// <summary>
-        /// Unity audio thread callback — fills output buffer from ring buffer.
+        /// Called on Unity's audio thread to fetch the next samples from the ring buffer.
         /// </summary>
         private void OnAudioRead(float[] data)
         {
@@ -372,7 +366,7 @@ namespace Crawlspace2MP
                         return;
                     }
                 }
-                
+
                 for (int i = 0; i < data.Length; i++)
                 {
                     if (_samplesAvailable > 0)
@@ -390,6 +384,38 @@ namespace Crawlspace2MP
             }
         }
 
+#if QUEST
+        private const int FeedBlock = 160;          // 10 ms
+        private const int FeedAheadMs = 90;
+        private int _feedPosition = -1;
+        private readonly float[] _feed = new float[FeedBlock];
+        private static QuestFloats _gameFeed;
+
+        private void FeedClip()
+        {
+            var clip = _audioSource != null ? _audioSource.clip : null;
+            if (clip == null) return;
+            int length = _outputRate;
+            int lead = _outputRate * FeedAheadMs / 1000;
+            int play = _audioSource.timeSamples;
+            int ahead = _feedPosition < 0 ? -1 : (_feedPosition - play + length) % length;
+            // Fell behind (long frame or scene load): restart just ahead of the play position.
+            if (ahead < 0 || ahead > length / 2)
+            {
+                _feedPosition = (play / FeedBlock + 3) % (length / FeedBlock) * FeedBlock;
+                ahead = (_feedPosition - play + length) % length;
+            }
+            if (_gameFeed == null) _gameFeed = new QuestFloats(FeedBlock);
+            while (ahead < lead)
+            {
+                OnAudioRead(_feed);
+                _gameFeed.Write(clip, _feedPosition, _feed);
+                _feedPosition = (_feedPosition + FeedBlock) % length;
+                ahead += FeedBlock;
+            }
+        }
+#endif
+
         private static float SoftLimit(float sample)
         {
             const float knee = 0.95f;
@@ -401,16 +427,19 @@ namespace Crawlspace2MP
             float limited = knee + kneeWidth * (over / (over + kneeWidth));
             return sample < 0f ? -limited : limited;
         }
-        
-        private void Update()
+
+        protected override void Update()
         {
             if (_audioSource != null)
             {
                 _audioSource.minDistance = MinDistance;
                 _audioSource.maxDistance = MaxDistance;
             }
-            
-            // Track silence — if no data for 1 second, reset buffer to avoid stale audio
+#if QUEST
+            FeedClip();
+#endif
+
+            // After a second of silence, start fresh instead of playing old audio
             _silenceTimer += Time.deltaTime;
             if (_silenceTimer > 1f)
             {
@@ -422,8 +451,8 @@ namespace Crawlspace2MP
                 }
             }
         }
-        
-        private void OnDestroy()
+
+        protected override void OnDestroy()
         {
             if (_audioSource != null)
             {

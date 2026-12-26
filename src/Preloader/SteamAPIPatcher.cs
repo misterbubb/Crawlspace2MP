@@ -8,16 +8,14 @@ namespace Crawlspace2MP.Preloader
     /// <summary>
     /// BepInEx Patcher that runs BEFORE the game loads.
     /// Creates steam_appid.txt only when absent. The game's native Steam API is never replaced.
-    /// 
+    ///
     /// To use: Place the compiled DLL in BepInEx/patchers/ folder
     /// No game files are required in the patcher folder
     /// </summary>
     public static class SteamAPIPatcher
     {
-        // Required by BepInEx patcher system
         public static IEnumerable<string> TargetDLLs { get; } = Array.Empty<string>();
 
-        // Called before any assemblies are patched
         public static void Initialize()
         {
             try
@@ -62,15 +60,13 @@ namespace Crawlspace2MP.Preloader
             }
         }
 
-        // Required by BepInEx patcher system - we don't actually patch anything
+        // BepInEx requires this. All the work is done in Initialize().
         public static void Patch(AssemblyDefinition assembly)
         {
-            // No patching needed - we just use Initialize() to copy files
         }
-        
+
         private static void Log(string message)
         {
-            // Write to BepInEx preloader log
             Console.WriteLine($"[SteamAPIPatcher] {message}");
         }
     }
