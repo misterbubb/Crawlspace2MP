@@ -9,19 +9,22 @@ Tested on Quest 3 with game version 1.9. Quest 2, Pro and 3S should work but hav
 ## What you need
 
 - Crawlspace 2 from the Meta store
-- A Windows PC and a USB cable
+- A PC and a USB cable
 - [Developer mode](https://developers.meta.com/horizon/documentation/native/android/mobile-device-setup/) turned on for your headset
+- [SideQuest](https://sidequestvr.com/setup-howto), or another app that can install APK files on your headset
 - `Crawlspace2MP-Quest`, the zip file with the mod, from the [releases page](https://github.com/misterbubb/Crawlspace2MP/releases)
-- `lemoninstaller-win-x64.zip` from [LemonLoader 0.6.5.1](https://github.com/LemonLoader/MelonLoader/releases/tag/0.6.5.1). Use exactly this version
+- `com.lavagang.melonloader.installer.apk` from [LemonLoader 0.6.5.1](https://github.com/LemonLoader/MelonLoader/releases/tag/0.6.5.1). Use exactly this version
 
 ## Step 1: Prepare the game
 
 1. Start Crawlspace 2 once on the headset, then close it.
-2. Connect the headset to the PC. Put it on and allow USB debugging.
-3. On the PC, extract the LemonLoader zip and open the installer.
-4. Pick Crawlspace 2, press **Patch**, and wait until it is finished.
-5. Put the headset on, start the game and allow file access when it asks. This first start can take several minutes. If the game closes by itself, start it again.
-6. When you are in the game, close it.
+2. Connect the headset to the PC and install the LemonLoader APK with SideQuest.
+3. On the headset, open **MelonLoader Installer** from your apps, under Unknown Sources. Allow both permissions it asks for.
+4. Pick **VRFighter** from the list. That is the name Crawlspace 2 has here.
+5. Press **Patch** once and wait. Say yes when it asks to uninstall the game and to install it again.
+6. When it says the game was patched, close the installer.
+7. Start Crawlspace 2 and allow file access when it asks. **Keep the headset on.** The first start usually takes 1 to 3 minutes and only shows a loading screen. Later starts are quick.
+8. When you are in the game, close it.
 
 ## Step 2: Add the mod
 
@@ -45,7 +48,9 @@ Everyone needs the same version of the mod.
 
 ## Something not working?
 
-- **Patching fails:** copy the text from the LemonLoader window and include it in your report.
+- **Patching fails with `DirectoryNotFoundException`:** the installer still has the old location of the game. Close it completely, open it again, and patch once more.
+- **Patching fails in another way:** take a picture of the text in the installer and include it in your report.
+- **Stuck on the loading screen the first time:** give it 10 minutes with the headset on. Then close the game and start it again. You don't need to patch it again.
 - **The game closes while it is starting:** start it again and keep the headset on. This can happen when the headset loses tracking during the start.
 - **No multiplayer menu:** check that `Crawlspace2MP.Quest.dll` is in `MelonLoader/com.DefaultCompany.VRFighter/Mods`.
 - **Online is missing under NETWORK:** copy the `UserData` folder from the zip again.
