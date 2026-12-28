@@ -5,13 +5,20 @@
 ### New menu
 
 - The multiplayer menu is now a wooden board between the two windows at Home, made to look like part of the game: its pixel font, the calendar's arrows and click sound, and wood from the wardrobe.
-- Show one thing at a time: Host and Join, and in a lobby Players, Rules and Voice. The buttons for what you can do are always along the bottom.
+- Show one thing at a time: Host, Join and Color, and in a lobby also Players, Rules and Voice. The buttons for what you can do are always along the bottom.
 - Make all text larger and easier to read in a headset.
 - Add a list of everyone in the lobby that shows who is ready.
 - Show what to do next, such as picking a night or touching the front door.
 - Type game codes on a normal keypad, and show them as two groups of four digits.
 - Turn pages in long lists with the arrows or the right stick.
 - Match the sign on the front door and the Night 0 sign to the new look.
+
+### Your own color
+
+- Pick the color of your headset on the new Color page, with your helmet in front of the menu to try it on. There are ten, one for each player in the largest lobby, and it is remembered.
+- It is painted onto the helmet's shell and the stripe of the headset, with all the dirt and scratches. The lamp, straps and lenses stay as they are.
+- Your face on the minimap and your name on the wrist list have the same color, and so do the lists in the lobby and the results.
+- Nobody has to share. If somebody already has your color, you get a free one.
 
 ### Playing together
 
@@ -26,7 +33,7 @@
 
 ### Fixes
 
-- The faces on the minimap now have the right colors, which match the names next to it. Dead players turn gray.
+- The faces on the minimap now show the right colors. Dead players turn gray.
 - The menu, its laser and the signs no longer show through when the screen fades to black.
 - The hint at Home no longer stays on paintings for the rest of the session after a painting has killed you.
 

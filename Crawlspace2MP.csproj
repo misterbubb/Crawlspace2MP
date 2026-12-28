@@ -16,8 +16,8 @@
     <GameDlls>lib\</GameDlls>
     <BepInExDlls>lib\</BepInExDlls>
   </PropertyGroup>
-  <PropertyGroup Condition="Exists('mpassets')">
-    <AssetBundle>mpassets</AssetBundle>
+  <PropertyGroup Condition="Exists('lib\mpassets')">
+    <AssetBundle>lib\mpassets</AssetBundle>
   </PropertyGroup>
 
   <ItemGroup>

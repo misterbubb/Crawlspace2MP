@@ -47,6 +47,10 @@ namespace Crawlspace2MP
             _sound = FindClickSound();
         }
 
+        /// <summary>Where a point on the canvas is, in meters from the middle of the board.</summary>
+        public Vector3 Position(float x, float y) =>
+            new Vector3((x - Canvas.sizeDelta.x / 2f) * Scale, (Canvas.sizeDelta.y / 2f - y) * Scale, 0f);
+
         public bool Shown => Root != null && Root.activeSelf;
 
         public void Press(MenuButton button)

@@ -15,6 +15,7 @@ namespace Crawlspace2MP
         public static QuestLog Log { get; internal set; }
         internal static string SettingsFolder => QuestMod.DataFolder;
         internal static string SavedNetwork { get => QuestSettings.Network; set => QuestSettings.Network = value; }
+        internal static string SavedColor { get => QuestSettings.Color; set => QuestSettings.Color = value; }
 #else
     [BepInPlugin(PluginInfo.PLUGIN_GUID, PluginInfo.PLUGIN_NAME, PluginInfo.PLUGIN_VERSION)]
     public class Plugin : BaseUnityPlugin
@@ -35,8 +36,9 @@ namespace Crawlspace2MP
 
 #if !QUEST
         internal static string SettingsFolder => BepInEx.Paths.ConfigPath;
-        private static BepInEx.Configuration.ConfigEntry<string> _network, _playerName;
+        private static BepInEx.Configuration.ConfigEntry<string> _network, _playerName, _color;
         internal static string SavedNetwork { get => _network.Value; set => _network.Value = value; }
+        internal static string SavedColor { get => _color.Value; set => _color.Value = value; }
         internal static string PlayerName => _playerName.Value.Trim();
 
         private void Awake()
@@ -55,6 +57,7 @@ namespace Crawlspace2MP
             _network = Config.Bind("Network", "Network", "",
                 "How to connect: Online or Wifi. The menu changes this. Empty picks the best one available");
             _playerName = Config.Bind("Network", "PlayerName", "", "Name shown to other players. Empty uses your Steam name");
+            _color = Config.Bind("Player", "Color", "", "The color of your headset. The menu changes this. Empty picks a free one");
 
             Log.LogInfo($"Crawlspace 2 Multiplayer v{PluginInfo.PLUGIN_VERSION} loading...");
             if (TestMode.Any) SoloTestHost.RunWithoutHeadset(new Harmony(PluginInfo.PLUGIN_GUID + ".solotest"));
@@ -132,6 +135,7 @@ namespace Crawlspace2MP
                     visorInstance.transform.localPosition = new Vector3(0f, -0.11f, 0.211f);
                     visorInstance.transform.localRotation = Quaternion.identity;
                     visorInstance.name = "VR_Visor";
+                    Helmet.AddPaint(helmet);
                     LogDebug("Loaded helmet with visor (SM_Kaska_LP + VR)");
                 }
                 else if (helmet != null)

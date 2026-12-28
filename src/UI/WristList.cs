@@ -32,7 +32,7 @@ namespace Crawlspace2MP
 
         public bool Alive => _area != null;
 
-        public void Refresh(List<PlayerSync.Teammate> teammates, INetworkTransport network, bool localIsGhost, Color[] colors)
+        public void Refresh(List<PlayerSync.Teammate> teammates, INetworkTransport network, bool localIsGhost, PlayerColor localColor)
         {
             if (Time.realtimeSinceStartup < _nextRefresh) return;
             _nextRefresh = Time.realtimeSinceStartup + RefreshInterval;
@@ -41,25 +41,32 @@ namespace Crawlspace2MP
             if (_area.gameObject.activeSelf != shown) _area.gameObject.SetActive(shown);
             if (!shown) return;
 
-            while (_names.Count < teammates.Count)
+            while (_names.Count < teammates.Count + 1)
             {
                 float y = RowHeight * (_names.Count + 1);
                 _names.Add(MenuKit.Label(_area, "", 0f, y, NameWidth, RowHeight, TextSize, MenuStyle.White));
                 _states.Add(MenuKit.Label(_area, "Dead", NameWidth + 8f, y, StateWidth, RowHeight, TextSize, MenuStyle.Red));
             }
 
-            int alive = localIsGhost ? 0 : 1;
-            for (int i = 0; i < _names.Count; i++)
+            int alive = 0;
+            Show(0, "You", localIsGhost, localColor);
+            for (int i = 0; i < teammates.Count; i++)
+                Show(i + 1, network.GetPeerName(teammates[i].PeerId), teammates[i].IsGhost, teammates[i].Color);
+            for (int i = teammates.Count + 1; i < _names.Count; i++)
             {
-                bool used = i < teammates.Count, dead = used && teammates[i].IsGhost;
-                if (used && !dead) alive++;
-                _names[i].gameObject.SetActive(used);
-                _states[i].gameObject.SetActive(dead);
-                if (!used) continue;
-                MenuKit.Write(_names[i], network.GetPeerName(teammates[i].PeerId));
-                _names[i].color = dead ? MenuStyle.Muted : colors[i % colors.Length];
+                _names[i].gameObject.SetActive(false);
+                _states[i].gameObject.SetActive(false);
             }
             MenuKit.Write(_count, $"{alive} of {teammates.Count + 1} alive");
+
+            void Show(int row, string name, bool dead, PlayerColor color)
+            {
+                if (!dead) alive++;
+                _names[row].gameObject.SetActive(true);
+                _states[row].gameObject.SetActive(dead);
+                MenuKit.Write(_names[row], name);
+                _names[row].color = dead ? MenuStyle.Muted : color.Bright;
+            }
         }
     }
 }

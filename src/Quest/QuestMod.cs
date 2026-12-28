@@ -91,12 +91,19 @@ namespace Crawlspace2MP
     {
         public static string PlayerName { get; private set; } = "Quest Player";
         public static bool VerboseLogging { get; private set; }
-        private static MelonPreferences_Entry<string> _network;
+        private static MelonPreferences_Entry<string> _network, _color;
         /// <summary>Online or Wifi. Empty picks the best one available.</summary>
         public static string Network
         {
             get => _network?.Value ?? "";
             set { if (_network == null) return; _network.Value = value; MelonPreferences.Save(); }
+        }
+
+        /// <summary>The name of a color. Empty picks a free one.</summary>
+        public static string Color
+        {
+            get => _color?.Value ?? "";
+            set { if (_color == null) return; _color.Value = value; MelonPreferences.Save(); }
         }
 
         internal static void Load()
@@ -105,6 +112,7 @@ namespace Crawlspace2MP
             var name = category.CreateEntry("PlayerName", $"Quest {new System.Random().Next(100, 1000)}", "Name shown to other players");
             var verbose = category.CreateEntry("VerboseLogging", false, "Detailed diagnostic logging. Turn this on when reporting bugs");
             _network = category.CreateEntry("Network", "", "How to connect: Online or Wifi. The menu changes this");
+            _color = category.CreateEntry("Color", "", "The color of your headset. The menu changes this");
             MelonPreferences.Save();
             PlayerName = string.IsNullOrWhiteSpace(name.Value) ? "Quest Player" : name.Value.Trim();
             VerboseLogging = verbose.Value;

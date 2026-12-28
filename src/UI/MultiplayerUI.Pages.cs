@@ -30,6 +30,11 @@ namespace Crawlspace2MP
         private MenuChoice _resultsChoice;
         private bool _allNights;
         private int _seenNights;
+        private HelmetPreview _helmet;
+        private readonly List<MenuButton> _colorButtons = new List<MenuButton>();
+        private readonly List<GameObject> _takenLabels = new List<GameObject>();
+        private RectTransform _colorMarker;
+        private Text _colorName, _colorNote;
         private MenuChoice _mode, _wipe, _exit, _henry, _ghosts;
         private MenuChoice _micSwitch, _micVolume, _hearVolume;
 #if !QUEST
@@ -56,6 +61,7 @@ namespace Crawlspace2MP
             AddTab(tabs, Page.Results, "Results");
             AddTab(tabs, Page.Rules, "Rules");
             AddTab(tabs, Page.Voice, "Voice");
+            AddTab(tabs, Page.Color, "Color");
             MenuKit.Block(canvas, left, 146f, width, 2f, MenuStyle.Faint);
             var markerArea = MenuKit.Area(canvas, "TabMarker", left, 143f, width, 5f);
             _tabMarker = MenuKit.Block(markerArea, 0f, 0f, 0f, 5f, MenuStyle.White).rectTransform;
@@ -68,6 +74,7 @@ namespace Crawlspace2MP
             BuildResults(AddPage(Page.Results));
             BuildRules(AddPage(Page.Rules));
             BuildVoice(AddPage(Page.Voice));
+            BuildColor(AddPage(Page.Color));
             BuildLobbyBar(canvas);
 
             _statusText = MenuKit.Label(canvas, "", left, 636f, width, 36f, MenuStyle.Small, MenuStyle.Muted);
@@ -301,6 +308,7 @@ namespace Crawlspace2MP
                 entries.Add(new MenuEntry
                 {
                     Name = player.Name,
+                    Face = player.Color,
                     ButtonText = !canMute ? null : muted ? "Unmute" : "Mute",
                     Click = () =>
                     {
@@ -357,7 +365,7 @@ namespace Crawlspace2MP
             _results.Show(_allNights ? AllNights(nights) : LastNight(last), "");
         }
 
-        private static List<MenuEntry> LastNight(NightReport night)
+        private List<MenuEntry> LastNight(NightReport night)
         {
             var entries = new List<MenuEntry>();
             foreach (var player in night.Players)
@@ -366,6 +374,7 @@ namespace Crawlspace2MP
                 entries.Add(new MenuEntry
                 {
                     Name = player.Name,
+                    Face = Sync.ColorOf(player.Id),
                     Tag = player.Died || player.Left ? Duration(player.Time) : "",
                     Note = escaped ? "Escaped" : player.Died ? CauseName(player.Cause) : player.Left ? "Left" : "Sent back",
                     NoteColor = escaped ? MenuStyle.Green : player.Died ? MenuStyle.Red : MenuStyle.Muted
@@ -374,7 +383,7 @@ namespace Crawlspace2MP
             return entries;
         }
 
-        private static List<MenuEntry> AllNights(IReadOnlyList<NightReport> nights)
+        private List<MenuEntry> AllNights(IReadOnlyList<NightReport> nights)
         {
             var names = new Dictionary<ulong, string>();
             var played = new Dictionary<ulong, int>();
@@ -391,7 +400,7 @@ namespace Crawlspace2MP
             order.Sort((a, b) => escaped[a] != escaped[b] ? escaped[b].CompareTo(escaped[a]) : played[a].CompareTo(played[b]));
             var entries = new List<MenuEntry>();
             foreach (ulong id in order)
-                entries.Add(new MenuEntry { Name = names[id], Note = $"{escaped[id]} of {played[id]}", NoteColor = MenuStyle.White });
+                entries.Add(new MenuEntry { Name = names[id], Face = Sync.ColorOf(id), Note = $"{escaped[id]} of {played[id]}", NoteColor = MenuStyle.White });
             return entries;
         }
 
@@ -493,6 +502,63 @@ namespace Crawlspace2MP
             var devices = Microphone.devices;
             return _micName = devices != null && devices.Length > 0 ? devices[0] : "No microphone found";
 #endif
+        }
+
+        // --- Color ---
+
+        private const int ColorsPerRow = 5;
+        private const float FaceSize = 64f, FaceMargin = 8f, FaceRow = 104f, FacesTop = BodyTop + 246f;
+        private const float HelmetX = 158f, HelmetY = BodyTop + 126f, ColorTextX = 316f;
+
+        private void BuildColor(RectTransform page)
+        {
+            _colorName = MenuKit.Label(page, "", ColorTextX, BodyTop + 44f, MenuBoard.Inner - ColorTextX, 64f, MenuStyle.Title, MenuStyle.White);
+            _colorNote = MenuKit.Label(page, "", ColorTextX, BodyTop + 114f, MenuBoard.Inner - ColorTextX, 84f, MenuStyle.Small, MenuStyle.Muted, TextAlignmentOptions.TopLeft);
+            _colorNote.enableWordWrapping = true;
+            _colorMarker = MenuKit.Block(page, 0f, 0f, FaceSize, 5f, MenuStyle.White).rectTransform;
+
+            _colorButtons.Clear();
+            _takenLabels.Clear();
+            for (int i = 0; i < PlayerColors.All.Length; i++)
+            {
+                var color = PlayerColors.All[i];
+                var place = FacePlace(i);
+                _colorButtons.Add(MenuButton.Face(_board, page, color.Bright, place.x - FaceMargin, place.y - FaceMargin, FaceSize, FaceMargin, () =>
+                {
+                    Sync?.ChooseColor(color);
+                    RefreshNow();
+                }));
+                _takenLabels.Add(MenuKit.Label(page, "Taken", place.x - 20f, place.y + FaceSize + 4f, FaceSize + 40f, 26f,
+                    MenuStyle.Small, MenuStyle.Muted, TextAlignmentOptions.Midline).gameObject);
+            }
+
+            _helmet = new HelmetPreview(_board, MenuBoard.Margin + HelmetX, HelmetY);
+        }
+
+        /// <summary>Spread out so that the first and last of each row line up with the rest of the menu.</summary>
+        private static Vector2 FacePlace(int index) => new Vector2(
+            FaceMargin + index % ColorsPerRow * (MenuBoard.Inner - FaceSize - FaceMargin * 2f) / (ColorsPerRow - 1),
+            FacesTop + FaceMargin + index / ColorsPerRow * FaceRow);
+
+        private void RefreshColor()
+        {
+            var mine = Sync?.LocalColor ?? PlayerColors.Default;
+            MenuKit.Write(_colorName, mine.Name);
+            _colorName.color = mine.Bright;
+
+            var wish = PlayerColors.Find(Plugin.SavedColor);
+            string owner = wish == null || wish == mine ? null : Sync?.ColorTakenBy(wish);
+            MenuKit.Write(_colorNote, owner != null ? $"{owner} already has {wish.Name}" : "Your headset and your face on the map");
+
+            for (int i = 0; i < _colorButtons.Count; i++)
+            {
+                bool taken = Sync?.ColorTakenBy(PlayerColors.All[i]) != null;
+                _colorButtons[i].Enabled = !taken;
+                _takenLabels[i].SetActive(taken);
+                if (PlayerColors.All[i] != mine) continue;
+                var place = FacePlace(i);
+                _colorMarker.anchoredPosition = new Vector2(place.x, -(place.y + FaceSize + 12f));
+            }
         }
     }
 }

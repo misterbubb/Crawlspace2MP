@@ -41,6 +41,8 @@ namespace Crawlspace2MP
         internal const byte ReadyNightStart = 50;
         internal const byte ExitDoorTransition = 51;
         internal const byte GameModeData = 52;
+        internal const byte ColorRequest = 54;
+        internal const byte PlayerColors = 55;
         /// <summary>Only used between two devices that were started for the automatic test.</summary>
         internal const byte AutoTest = 53;
 
@@ -61,6 +63,7 @@ namespace Crawlspace2MP
                 case MpPacketType.EntityVisibilitySnapshot:
                 case MpPacketType.GauntletRestart:
                 case MpPacketType.ReadyStatus:
+                case MpPacketType.PlayerColors:
                 case MpPacketType.ReadyNightStart:
                 case MpPacketType.ExitDoorTransition:
                     return true;

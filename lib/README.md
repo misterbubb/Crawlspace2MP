@@ -54,6 +54,10 @@ ClientId=
 ClientSecret=
 ```
 
+## Helmet
+
+`lib/mpassets` is the bundle with the helmet and headset that players wear. Without it, the build takes the one from the mod in your game folder.
+
 ## Quest references
 
 See [`quest/BUILDING.md`](../quest/BUILDING.md).

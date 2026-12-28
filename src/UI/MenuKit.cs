@@ -90,6 +90,14 @@ namespace Crawlspace2MP
             return width * size;
         }
 
+        /// <summary>A smiley in a player's color, as on the minimap.</summary>
+        public static Image Face(RectTransform parent, float x, float y, float size, Color color)
+        {
+            var image = Block(parent, x, y, size, size, color);
+            image.sprite = Smiley.Sprite;
+            return image;
+        }
+
         /// <summary>The calendar's arrow, which is a white triangle that points down.</summary>
         public static Image Triangle(RectTransform parent, float width, float height, bool pointsLeft, float size)
         {
@@ -111,7 +119,7 @@ namespace Crawlspace2MP
     /// <summary>Something to point at and press: a filled button, a tab, or an arrow.</summary>
     internal sealed class MenuButton
     {
-        public enum Look { Normal, Main, Plain }
+        public enum Look { Normal, Main, Plain, Face }
 
         private readonly RectTransform _rect;
         private readonly Look _look;
@@ -119,7 +127,8 @@ namespace Crawlspace2MP
         private readonly Button _button;
         private readonly Image _fill;
         private Text _label;
-        private Image _arrow;
+        private Image _arrow, _face;
+        private Color _faceColor;
         private bool _hovered, _enabled = true, _selected = true;
 
         public MenuButton(MenuBoard board, RectTransform parent, string text, float x, float y, float width, float height,
@@ -151,6 +160,17 @@ namespace Crawlspace2MP
         {
             var button = new MenuButton(board, parent, x, y, width, height, click, Look.Plain);
             button._arrow = MenuKit.Triangle(button._rect, width, height, left, 26f);
+            button.Paint();
+            return button;
+        }
+
+        /// <summary>A smiley to pick a color with.</summary>
+        public static MenuButton Face(MenuBoard board, RectTransform parent, Color color, float x, float y, float size, float margin, Action click)
+        {
+            float full = size + margin * 2f;
+            var button = new MenuButton(board, parent, x, y, full, full, click, Look.Face);
+            button._face = MenuKit.Face(button._rect, margin, margin, size, color);
+            button._faceColor = color;
             button.Paint();
             return button;
         }
@@ -193,6 +213,12 @@ namespace Crawlspace2MP
         {
             bool hovered = _hovered && _enabled;
             Color content;
+            if (_look == Look.Face)
+            {
+                _fill.color = hovered ? MenuStyle.Fill : Color.clear;
+                if (_face != null) _face.color = _enabled ? _faceColor : Color.Lerp(MenuStyle.Board, _faceColor, 0.25f);
+                return;
+            }
             if (_look == Look.Plain)
             {
                 _fill.color = Color.clear;

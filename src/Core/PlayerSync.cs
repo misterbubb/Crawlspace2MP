@@ -665,6 +665,7 @@ namespace Crawlspace2MP
             if (_network == null) return;
 
             RetryReadyRequestIfNeeded();
+            UpdateColors();
 
             UpdateGauntletRestart();
 

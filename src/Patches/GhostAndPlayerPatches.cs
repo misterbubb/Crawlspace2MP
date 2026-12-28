@@ -131,7 +131,7 @@ namespace Crawlspace2MP
         }
     }
 
-    /// <summary>Teammates on the minimap, each with a face in their own color and their name next to the map.</summary>
+    /// <summary>Teammates on the minimap, all with a face in their own color and their name next to the map.</summary>
     [HarmonyPatch(typeof(MinimapControl), "setMapIconPos")]
     public class MinimapFriendPatch
     {
@@ -139,19 +139,10 @@ namespace Crawlspace2MP
         private static MinimapControl _minimap;
         private static WristList _list;
 
-        // One for each of the up to 9 others. Yellow is the player's own face, and pink comes last because the map is drawn in it.
-        private static readonly Color[] Colors =
-        {
-            Color.cyan,
-            new Color(1f, 0.5f, 0f),     // orange
-            new Color(0.2f, 1f, 0.2f),   // green
-            Color.white,
-            new Color(0.35f, 0.55f, 1f), // blue
-            new Color(1f, 0.7f, 0.7f),   // salmon
-            new Color(0.6f, 0.4f, 1f),   // purple
-            new Color(0.6f, 1f, 0.8f),   // mint
-            new Color(1f, 0.3f, 1f),     // pink
-        };
+        // The player's own face, which the game draws in yellow.
+        private static UnityEngine.UI.Image _ownFace;
+        private static Sprite _ownSprite;
+        private static Color _ownColor;
 
         public static void Cleanup()
         {
@@ -160,6 +151,7 @@ namespace Crawlspace2MP
             Dots.Clear();
             _minimap = null;
             _list = null;
+            _ownFace = null;
         }
 
         static void Postfix(MinimapControl __instance)
@@ -171,12 +163,14 @@ namespace Crawlspace2MP
             {
                 Cleanup();
                 _minimap = __instance;
+                _ownFace = __instance.playerIndicator.GetComponent<UnityEngine.UI.Image>();
+                if (_ownFace != null) (_ownSprite, _ownColor) = (_ownFace.sprite, _ownFace.color);
             }
 
             // Also runs outside a session, to clear the map after leaving one.
             bool inSession = MPManager.Instance.IsRunning;
             var teammates = inSession ? playerSync.GetTeammates() : new List<PlayerSync.Teammate>();
-            while (Dots.Count < teammates.Count) Dots.Add(CreateDot(__instance, Colors[Dots.Count % Colors.Length]));
+            while (Dots.Count < teammates.Count) Dots.Add(CreateDot(__instance));
 
             for (int i = 0; i < Dots.Count; i++)
             {
@@ -186,21 +180,22 @@ namespace Crawlspace2MP
                 Dots[i].transform.localPosition = new Vector3(
                     position.Value.x * 15.4f + __instance.xOffest, position.Value.z * 15.52f + __instance.yOffset, 0f);
                 var image = Dots[i].GetComponent<UnityEngine.UI.Image>();
-                if (image != null) image.color = teammates[i].IsGhost ? MenuStyle.Muted : Colors[i % Colors.Length];
+                if (image != null) image.color = teammates[i].IsGhost ? MenuStyle.Muted : teammates[i].Color.Bright;
             }
 
             if ((_list == null || !_list.Alive) && inSession && __instance.minimapRect != null) _list = new WristList(__instance.minimapRect);
-            _list?.Refresh(teammates, MPManager.Instance.Network, playerSync.IsLocalGhost, Colors);
+            _list?.Refresh(teammates, MPManager.Instance.Network, playerSync.IsLocalGhost, playerSync.LocalColor);
+            if (_ownFace == null) return;
+            _ownFace.sprite = inSession ? Smiley.Sprite : _ownSprite;
+            _ownFace.color = !inSession ? _ownColor : playerSync.IsLocalGhost ? MenuStyle.Muted : playerSync.LocalColor.Bright;
         }
 
-        private static GameObject CreateDot(MinimapControl minimap, Color color)
+        private static GameObject CreateDot(MinimapControl minimap)
         {
             var dot = Object.Instantiate(minimap.playerIndicator, minimap.playerIndicator.transform.parent);
             dot.name = "MP_Teammate";
             var image = dot.GetComponent<UnityEngine.UI.Image>();
-            if (image == null) return dot;
-            image.sprite = Smiley.Sprite;
-            image.color = color;
+            if (image != null) image.sprite = Smiley.Sprite;
             return dot;
         }
     }

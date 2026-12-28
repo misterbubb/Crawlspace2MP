@@ -23,8 +23,13 @@ namespace Crawlspace2MP
         private const float HAND_UPGRADE_RETRY_INTERVAL = 0.1f;
 
         // Ghost state
+        private const float GhostAlpha = 0.4f;
         private bool _isGhost = false;
         public bool IsGhost => _isGhost;
+
+        private PlayerColor _color;
+        public string ColorName => _color?.Name;
+        public int PaintedParts { get; private set; }
 
         // Hand pose state (for animation)
         private float _targetLeftGrip = 0f;
@@ -58,16 +63,8 @@ namespace Crawlspace2MP
             Plugin.LogDebug($"[Visual] Creating player {PeerId}, helmet={(Plugin.HelmetPrefab != null)}");
             if (Plugin.HelmetPrefab != null)
             {
-                Head = Object.Instantiate(Plugin.HelmetPrefab);
-                Head.name = $"RemotePlayer_{PeerId}_Head";
+                Head = Helmet.Create($"RemotePlayer_{PeerId}_Head");
                 Head.transform.localScale = new Vector3(0.15f, 0.15f, 0.15f);
-
-                foreach (var col in Head.GetComponentsInChildren<Collider>())
-                    Object.Destroy(col);
-                foreach (var mb in Head.GetComponentsInChildren<MonoBehaviour>())
-                    Object.Destroy(mb);
-                foreach (var renderer in Head.GetComponentsInChildren<Renderer>())
-                    renderer.enabled = true;
             }
             else
             {
@@ -631,12 +628,23 @@ namespace Crawlspace2MP
             }
         }
 
+        /// <summary>Paints the helmet in the player's color, or the ball that stands in for it.</summary>
+        public void Wear(PlayerColor color)
+        {
+            if (_color == color || Head == null) return;
+            _color = color;
+            var paint = color.Paint;
+            paint.a = _isGhost ? GhostAlpha : 1f;
+            if (Plugin.HelmetPrefab != null) PaintedParts = Helmet.Paint(Head, paint);
+            else Head.GetComponent<Renderer>().material.color = paint;
+        }
+
         public void SetGhostState(bool isGhost)
         {
             _isGhost = isGhost;
 
             // Ghosts are see-through
-            float alpha = isGhost ? 0.4f : 1f;
+            float alpha = isGhost ? GhostAlpha : 1f;
 
             SetObjectTransparency(Head, alpha);
             SetObjectTransparency(FaceIndicator, alpha);
@@ -649,35 +657,36 @@ namespace Crawlspace2MP
             if (obj == null) return;
 
             foreach (var renderer in obj.GetComponentsInChildren<Renderer>())
+            foreach (var material in renderer.materials)
             {
-                if (renderer.material != null)
+                if (material != null)
                 {
-                    Color color = renderer.material.color;
+                    Color color = material.color;
                     color.a = alpha;
-                    renderer.material.color = color;
+                    material.color = color;
 
                     // Set rendering mode to transparent if needed
                     if (alpha < 1f)
                     {
-                        renderer.material.SetFloat("_Mode", 3); // Transparent mode
-                        renderer.material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                        renderer.material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                        renderer.material.SetInt("_ZWrite", 0);
-                        renderer.material.DisableKeyword("_ALPHATEST_ON");
-                        renderer.material.EnableKeyword("_ALPHABLEND_ON");
-                        renderer.material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                        renderer.material.renderQueue = 3000;
+                        material.SetFloat("_Mode", 3); // Transparent mode
+                        material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                        material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                        material.SetInt("_ZWrite", 0);
+                        material.DisableKeyword("_ALPHATEST_ON");
+                        material.EnableKeyword("_ALPHABLEND_ON");
+                        material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                        material.renderQueue = 3000;
                     }
                     else
                     {
-                        renderer.material.SetFloat("_Mode", 0); // Opaque mode
-                        renderer.material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
-                        renderer.material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
-                        renderer.material.SetInt("_ZWrite", 1);
-                        renderer.material.DisableKeyword("_ALPHATEST_ON");
-                        renderer.material.DisableKeyword("_ALPHABLEND_ON");
-                        renderer.material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                        renderer.material.renderQueue = -1;
+                        material.SetFloat("_Mode", 0); // Opaque mode
+                        material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+                        material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
+                        material.SetInt("_ZWrite", 1);
+                        material.DisableKeyword("_ALPHATEST_ON");
+                        material.DisableKeyword("_ALPHABLEND_ON");
+                        material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                        material.renderQueue = -1;
                     }
                 }
             }

@@ -16,7 +16,7 @@ namespace Crawlspace2MP
     /// </summary>
     public partial class MultiplayerUI : ModBehaviour
     {
-        private enum Page { Host, Join, Keypad, Joining, Players, Results, Rules, Voice }
+        private enum Page { Host, Join, Keypad, Joining, Players, Results, Rules, Voice, Color }
 
         private sealed class Tab
         {
@@ -67,6 +67,7 @@ namespace Crawlspace2MP
             UseGameFont();
             _pointer.Update();
             if (Time.realtimeSinceStartup >= _nextRefresh) Refresh();
+            _helmet.Update(_manager.PlayerSync?.LocalColor ?? PlayerColors.Default);
         }
 
         protected override void OnDestroy()
@@ -113,7 +114,7 @@ namespace Crawlspace2MP
         {
             if (_manager.IsJoining) return Page.Joining;
             bool lobbyPage = _page >= Page.Players;
-            if (!_manager.IsRunning) return lobbyPage || _page == Page.Joining || (_page == Page.Keypad && !IsOnline) ? Page.Host : _page;
+            if (!_manager.IsRunning) return (lobbyPage && _page != Page.Color) || _page == Page.Joining || (_page == Page.Keypad && !IsOnline) ? Page.Host : _page;
             if (NewResults()) return Page.Results;
             return !lobbyPage || (_page == Page.Results && _seenNights == 0) ? Page.Players : _page;
         }
@@ -133,6 +134,7 @@ namespace Crawlspace2MP
         private bool TabShown(Page page)
         {
             if (_page == Page.Joining) return false;
+            if (page == Page.Color) return true;
             if (page == Page.Results) return _manager.IsRunning && _seenNights > 0;
             return page >= Page.Players == _manager.IsRunning;
         }
@@ -177,7 +179,9 @@ namespace Crawlspace2MP
             _page = CurrentPage();
             foreach (var page in _pages)
                 if (page.Value.activeSelf != (page.Key == _page)) page.Value.SetActive(page.Key == _page);
-            _lobbyBar.SetActive(_page >= Page.Players);
+            bool inLobby = _manager.IsRunning && _page >= Page.Players;
+            _lobbyBar.SetActive(inLobby);
+            _helmet.Shown = _page == Page.Color;
 
             bool refreshLists = Time.realtimeSinceStartup >= _nextListRefresh;
             if (refreshLists) _nextListRefresh = Time.realtimeSinceStartup + ListInterval;
@@ -185,7 +189,7 @@ namespace Crawlspace2MP
             RefreshTabs();
             RefreshStatus();
             MenuKit.Write(_nameText, _manager.Network?.GetPlayerName());
-            if (_page >= Page.Players) RefreshLobbyBar();
+            if (inLobby) RefreshLobbyBar();
 
             switch (_page)
             {
@@ -196,6 +200,7 @@ namespace Crawlspace2MP
                 case Page.Results: RefreshResults(); break;
                 case Page.Rules: RefreshRules(); break;
                 case Page.Voice: RefreshVoice(); break;
+                case Page.Color: RefreshColor(); break;
             }
         }
 
@@ -218,7 +223,7 @@ namespace Crawlspace2MP
         private string NextStep()
         {
             var sync = _manager.PlayerSync;
-            if (_page < Page.Players || sync == null) return "Version " + PluginInfo.PLUGIN_VERSION;
+            if (!_manager.IsRunning || sync == null) return "Version " + PluginInfo.PLUGIN_VERSION;
             if (calenderControl.nightSelected <= 0)
                 return _manager.IsHost ? "Pick a night on the calendar" : "The host is picking a night";
             if (!sync.IsLocalReadyForNight) return "Touch the front door when you are ready";

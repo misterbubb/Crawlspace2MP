@@ -11,6 +11,7 @@ This is an unofficial community mod. Everyone in a game needs the same version o
 - **Everything is shared.** Players, puzzles, batteries, monsters and night progress
 - **Proximity voice chat**
 - **Ghosts.** Players who die can stay and watch the others
+- **Your own color.** Pick one for your headset. Your face on the map and your name match it, and no two players share one
 - **Results and a wrist list.** See who escaped and what got the others, and who is still alive during a night
 - **Session rules.** Team exit charging, a Henry for each player, Gauntlet, and whether ghosts can talk to the living
 - **Custom game modes** through a [public API](docs/GAME-MODES.md)

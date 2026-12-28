@@ -236,6 +236,12 @@ namespace Crawlspace2MP
             Check(_ok, "Quest found and joined the PC's online game", $"ping {_manager.PlayerSync.AveragePing:F0} ms");
             if (Num(_pc, "errors") + Num(_quest, "errors") > 0)
                 Note($"errors while starting: PC {Get(_pc, "errors")} {Get(_pc, "firstError")} Quest {Get(_quest, "errors")} {Get(_quest, "firstError")}");
+            yield return Until(() => Get(_quest, "otherColor") != "" && Get(_pc, "otherColor") != "", 10f);
+            string pcColor = Get(_pc, "color"), questColor = Get(_quest, "color");
+            Check(_ok && pcColor != questColor && Get(_quest, "otherColor") == pcColor && Get(_pc, "otherColor") == questColor,
+                "Each player has their own color and the other one sees it", $"PC {pcColor}, Quest {questColor}");
+            Check(Num(_pc, "otherPaint") == 3 && Num(_quest, "otherPaint") == 3, "The color is on the helmet, lamp mount and headset",
+                $"{Get(_pc, "otherPaint")} parts on PC, {Get(_quest, "otherPaint")} on Quest");
             yield return Both("forget");
 
             yield return OwnHenryNight();

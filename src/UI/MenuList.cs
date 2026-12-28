@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 #if QUEST
 using Text = Il2CppTMPro.TextMeshProUGUI;
 #else
@@ -15,6 +16,8 @@ namespace Crawlspace2MP
     {
         public string Name, Tag, Note, ButtonText;
         public Color NoteColor;
+        /// <summary>For players: their smiley goes in front of the name.</summary>
+        public PlayerColor Face;
         /// <summary>Without this the line has no button, or a disabled one if it has a text.</summary>
         public Action Click;
     }
@@ -23,11 +26,13 @@ namespace Crawlspace2MP
     internal sealed class MenuList
     {
         private const float RowHeight = 60f, ButtonWidth = 128f, NoteWidth = 176f, Gap = 12f, PagerHeight = 48f;
+        private const float FaceSize = 36f, FaceWidth = 48f, NameWidth = 308f;
 
         private sealed class Row
         {
             public GameObject Object;
             public Text Name, Tag, Note;
+            public Image Face;
             public MenuButton Button;
         }
 
@@ -48,8 +53,9 @@ namespace Crawlspace2MP
                 _rows[i] = new Row
                 {
                     Object = area.gameObject,
-                    Name = MenuKit.Label(area, "", 0f, 0f, 292f, RowHeight, MenuStyle.Body, MenuStyle.White),
-                    Tag = MenuKit.Label(area, "", 304f, 0f, 104f, RowHeight, MenuStyle.Small, MenuStyle.Muted),
+                    Name = MenuKit.Label(area, "", 0f, 0f, NameWidth, RowHeight, MenuStyle.Body, MenuStyle.White),
+                    Face = MenuKit.Face(area, 0f, (RowHeight - FaceSize) / 2f, FaceSize, MenuStyle.White),
+                    Tag = MenuKit.Label(area, "", NameWidth + 8f, 0f, 104f, RowHeight, MenuStyle.Small, MenuStyle.Muted),
                     Note = MenuKit.Label(area, "", 0f, 0f, NoteWidth, RowHeight, MenuStyle.Small, MenuStyle.Muted, TextAlignmentOptions.MidlineRight),
                     Button = new MenuButton(board, area, "", width - ButtonWidth, 4f, ButtonWidth, RowHeight - 8f,
                         () => _entries[_page * _rows.Length + index].Click?.Invoke())
@@ -93,6 +99,11 @@ namespace Crawlspace2MP
 
                 var entry = _entries[index];
                 bool hasButton = !string.IsNullOrEmpty(entry.ButtonText);
+                bool hasFace = entry.Face != null;
+                row.Face.gameObject.SetActive(hasFace);
+                if (hasFace) row.Face.color = entry.Face.Bright;
+                row.Name.rectTransform.anchoredPosition = new Vector2(hasFace ? FaceWidth : 0f, 0f);
+                row.Name.rectTransform.sizeDelta = new Vector2(NameWidth - (hasFace ? FaceWidth : 0f), RowHeight);
                 MenuKit.Write(row.Name, entry.Name);
                 MenuKit.Write(row.Tag, entry.Tag);
                 MenuKit.Write(row.Note, entry.Note);

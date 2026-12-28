@@ -25,4 +25,5 @@ None of these files can be part of the repository, and Git ignores them.
 | `src/Api` | The public API for custom game modes |
 | `src/Platform` | Differences between the PC and Quest versions of the game |
 | `src/Quest` | What only the headset needs |
+| `assets` | The script that made the helmet paintable |
 | `src/Testing` | The automatic test, described in [`quest/BUILDING.md`](../quest/BUILDING.md#automatic-test) |

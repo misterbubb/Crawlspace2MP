@@ -13,7 +13,7 @@ After that, `dotnet build` in the main folder also builds the Quest version. See
 
 Use the files from LemonLoader 0.6.5.1. The next LemonLoader moves to a new major version of Il2CppInterop, so expect to adapt the mod for it.
 
-For the helmet, run `python quest/make_quest_assets.py mpassets quest/mpassets.quest` once.
+For the helmet, run `python quest/make_quest_assets.py lib/mpassets quest/mpassets.quest` once. Do that again whenever `lib/mpassets` changes. `assets/paint_helmet.py` is what made the helmet in it paintable, and does not have to be run again.
 
 ## Notes for contributors
 

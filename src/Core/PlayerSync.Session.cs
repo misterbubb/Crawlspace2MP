@@ -12,6 +12,7 @@ namespace Crawlspace2MP
         public ulong Id;
         public string Name;
         public bool IsLocal, IsHost, IsReady;
+        public PlayerColor Color;
     }
 
     public partial class PlayerSync
@@ -60,11 +61,12 @@ namespace Crawlspace2MP
         {
             var players = new List<LobbyPlayer>();
             if (_network == null || !_network.IsRunning) return players;
-            players.Add(new LobbyPlayer { Id = _network.LocalPlayerId, Name = _network.GetPlayerName(), IsLocal = true, IsHost = _network.IsHost, IsReady = _localReadyForNight });
+            players.Add(new LobbyPlayer { Id = _network.LocalPlayerId, Name = _network.GetPlayerName(), IsLocal = true, IsHost = _network.IsHost, IsReady = _localReadyForNight, Color = LocalColor });
             foreach (int peerId in _connectedPeerIds)
                 players.Add(new LobbyPlayer
                 {
                     Id = _network.GetPeerPlayerId(peerId),
+                    Color = ColorOf(_network.GetPeerPlayerId(peerId)),
                     Name = _network.GetPeerName(peerId),
                     IsHost = _network.IsPeerHost(peerId),
                     IsReady = _network.IsHost ? _readyPeers.Contains(peerId) : _remoteReadyPlayers.Contains(_network.GetPeerPlayerId(peerId))

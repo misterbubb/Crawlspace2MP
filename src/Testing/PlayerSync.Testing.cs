@@ -347,12 +347,15 @@ namespace Crawlspace2MP
             Flag("ghost", _localIsGhost);
             Add("night", calenderControl.nightSelected);
             Flag("individual", _individualHenryEnabled);
+            Add("color", LocalColor.Name);
             if (Camera.main != null) Add("me", Text(Camera.main.transform.position));
             var other = _remotePlayers.Values.FirstOrDefault();
             if (other != null)
             {
                 if (other.Head != null) Add("other", Text(other.Head.transform.position));
                 Flag("otherGhost", other.IsGhost);
+                Add("otherColor", other.ColorName);
+                Add("otherPaint", other.PaintedParts);
             }
 
             var puzzles = TestPuzzles();

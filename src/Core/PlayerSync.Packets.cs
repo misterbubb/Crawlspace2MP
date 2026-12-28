@@ -135,6 +135,12 @@ namespace Crawlspace2MP
                 case MpPacketType.ReadyStatus:
                     HandleReadyStatus(reader);
                     break;
+                case MpPacketType.ColorRequest:
+                    HandleColorRequest(peerId, reader);
+                    break;
+                case MpPacketType.PlayerColors:
+                    HandleColors(reader);
+                    break;
                 case MpPacketType.ReadyNightStart:
                     HandleReadyNightStart(peerId, reader);
                     break;

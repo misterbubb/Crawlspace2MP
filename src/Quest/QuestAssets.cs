@@ -36,12 +36,14 @@ namespace Crawlspace2MP
         {
             if (new string(r.ReadChars(4)) != "C2MA") throw new InvalidDataException("not a cosmetics file");
             var materials = new Material[r.ReadInt32()];
+            var paints = new Material[materials.Length];
             var meshes = new UnityEngine.Object[r.ReadInt32()];
             var nodes = new Transform[r.ReadInt32()];
             var shader = Shader.Find("Standard");
 
             for (int i = 0; i < materials.Length; i++)
             {
+                var tint = new Color(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
                 byte[] image = r.ReadBytes(r.ReadInt32());
                 Plugin.LogDebug($"[Quest] cosmetics: texture {i}, {image.Length} bytes");
                 var texture = Keep(new Texture2D(2, 2, TextureFormat.RGB24, true));
@@ -49,9 +51,13 @@ namespace Crawlspace2MP
                 Plugin.LogDebug($"[Quest] cosmetics: decoded {texture.width}x{texture.height}, material {i}");
                 var material = Keep(new Material(shader));
                 material.mainTexture = texture;
+                material.color = tint;
                 material.SetFloat("_Glossiness", 0f);
                 material.SetFloat("_Metallic", 0f);
                 materials[i] = material;
+                paints[i] = Keep(new Material(material));
+                paints[i].name = Helmet.PaintName;
+                paints[i].color = PlayerColors.Default.Paint;
                 yield return true;
             }
 
@@ -80,6 +86,7 @@ namespace Crawlspace2MP
                 var rotation = new Quaternion(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
                 var scale = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
                 int mesh = r.ReadInt32(), material = r.ReadInt32();
+                bool painted = r.ReadBoolean();
 
                 var node = new GameObject(name);
                 node.transform.SetParent(parent < 0 ? holder.transform : nodes[parent], false);
@@ -89,7 +96,7 @@ namespace Crawlspace2MP
                 if (mesh >= 0)
                 {
                     QuestMesh.Assign(node.AddComponent<MeshFilter>(), meshes[mesh]);
-                    node.AddComponent<MeshRenderer>().sharedMaterial = materials[material];
+                    node.AddComponent<MeshRenderer>().sharedMaterial = (painted ? paints : materials)[material];
                 }
                 nodes[i] = node.transform;
             }

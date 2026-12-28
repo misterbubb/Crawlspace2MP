@@ -13,6 +13,7 @@ namespace Crawlspace2MP
         {
             public int PeerId;
             public bool IsGhost;
+            public PlayerColor Color;
             public Vector3? Position;
         }
 
@@ -27,7 +28,7 @@ namespace Crawlspace2MP
         /// <summary>True while a painting is killing the player. It borrows the jumpscare of a random monster.</summary>
         public static bool DyingToPainting { get; set; }
 
-        /// <summary>In the same order every time, because the order decides everyone's color.</summary>
+        /// <summary>In the same order every time, so that the names stay where they are.</summary>
         public List<Teammate> GetTeammates()
         {
             var teammates = new List<Teammate>();
@@ -36,6 +37,7 @@ namespace Crawlspace2MP
                 {
                     PeerId = remote.PeerId,
                     IsGhost = remote.IsGhost,
+                    Color = ColorOf(_network.GetPeerPlayerId(remote.PeerId)),
                     Position = GetRemotePlayerPosition(remote.PeerId)
                 });
             return teammates;
