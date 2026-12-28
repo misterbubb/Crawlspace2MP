@@ -89,9 +89,8 @@ namespace Crawlspace2MP
     /// <summary>Settings in UserData/MelonPreferences.cfg.</summary>
     public static class QuestSettings
     {
-        public static string PlayerName { get; private set; } = "Quest Player";
         public static bool VerboseLogging { get; private set; }
-        private static MelonPreferences_Entry<string> _network, _color;
+        private static MelonPreferences_Entry<string> _network, _color, _name;
         /// <summary>Online or Wifi. Empty picks the best one available.</summary>
         public static string Network
         {
@@ -106,15 +105,21 @@ namespace Crawlspace2MP
             set { if (_color == null) return; _color.Value = value; MelonPreferences.Save(); }
         }
 
+        /// <summary>What other players see. Empty makes one up.</summary>
+        public static string Name
+        {
+            get => _name?.Value ?? "";
+            set { if (_name == null) return; _name.Value = value; MelonPreferences.Save(); }
+        }
+
         internal static void Load()
         {
             var category = MelonPreferences.CreateCategory("Crawlspace2MP");
-            var name = category.CreateEntry("PlayerName", $"Quest {new System.Random().Next(100, 1000)}", "Name shown to other players");
+            _name = category.CreateEntry("PlayerName", "", "Name shown to other players. The menu changes this");
             var verbose = category.CreateEntry("VerboseLogging", false, "Detailed diagnostic logging. Turn this on when reporting bugs");
             _network = category.CreateEntry("Network", "", "How to connect: Online or Wifi. The menu changes this");
             _color = category.CreateEntry("Color", "", "The color of your headset. The menu changes this");
             MelonPreferences.Save();
-            PlayerName = string.IsNullOrWhiteSpace(name.Value) ? "Quest Player" : name.Value.Trim();
             VerboseLogging = verbose.Value;
         }
     }

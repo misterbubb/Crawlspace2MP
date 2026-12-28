@@ -72,6 +72,9 @@ namespace Crawlspace2MP
         // --- Info ---
         string GetLobbyId();
         string GetPlayerName();
+
+        /// <summary>For the next game. Players who are already connected keep seeing the old name.</summary>
+        void SetPlayerName(string name);
         string GetPeerName(int peerId);
 
         // --- Joinable games ---

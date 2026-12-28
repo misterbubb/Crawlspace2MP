@@ -16,7 +16,7 @@ namespace Crawlspace2MP
     /// </summary>
     public partial class MultiplayerUI : ModBehaviour
     {
-        private enum Page { Host, Join, Keypad, Joining, Players, Results, Rules, Voice, Color }
+        private enum Page { Host, Join, Name, Keypad, Joining, Players, Results, Rules, Voice, Color }
 
         private sealed class Tab
         {
@@ -98,6 +98,7 @@ namespace Crawlspace2MP
 
         private void Open(Page page)
         {
+            _typedName = "";
             _page = page;
             RefreshNow();
         }
@@ -136,6 +137,7 @@ namespace Crawlspace2MP
             if (_page == Page.Joining) return false;
             if (page == Page.Color) return true;
             if (page == Page.Results) return _manager.IsRunning && _seenNights > 0;
+            // The name cannot change during a game, so the Name page is only there before one.
             return page >= Page.Players == _manager.IsRunning;
         }
 
@@ -195,6 +197,7 @@ namespace Crawlspace2MP
             {
                 case Page.Host: RefreshHost(); break;
                 case Page.Join: RefreshJoin(refreshLists); break;
+                case Page.Name: RefreshName(); break;
                 case Page.Keypad: RefreshKeypad(); break;
                 case Page.Players: RefreshPlayers(); break;
                 case Page.Results: RefreshResults(); break;
@@ -223,7 +226,9 @@ namespace Crawlspace2MP
         private string NextStep()
         {
             var sync = _manager.PlayerSync;
-            if (!_manager.IsRunning || sync == null) return "Version " + PluginInfo.PLUGIN_VERSION;
+            if (_page == Page.Name) return "Other players see this name";
+            if (!_manager.IsRunning || sync == null)
+                return PlayerName.IsMadeUp ? "Pick your name on the Name page" : "Version " + PluginInfo.PLUGIN_VERSION;
             if (calenderControl.nightSelected <= 0)
                 return _manager.IsHost ? "Pick a night on the calendar" : "The host is picking a night";
             if (!sync.IsLocalReadyForNight) return "Touch the front door when you are ready";

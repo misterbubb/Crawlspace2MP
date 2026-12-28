@@ -85,10 +85,10 @@ namespace Crawlspace2MP
             {
 #if EOS
                 case TransportKind.Online:
-                    return new EosTransport(EosSdkBackend.Get(_eos), PlayerName(), PluginInfo.PLUGIN_VERSION);
+                    return new EosTransport(EosSdkBackend.Get(_eos), LocalName(), PluginInfo.PLUGIN_VERSION);
 #endif
                 default:
-                    return new LanTransport(PlayerName(), PluginInfo.PLUGIN_VERSION);
+                    return new LanTransport(LocalName(), PluginInfo.PLUGIN_VERSION);
             }
         }
 
@@ -99,16 +99,12 @@ namespace Crawlspace2MP
             else if (transport is EosTransport eos) eos.Dispose();
         }
 
-        private static string PlayerName()
+        private static string LocalName()
         {
-#if QUEST
-            return QuestSettings.PlayerName;
-#else
+#if !QUEST
             if (TestMode.Auto) return TestMode.HostName;
-            string name = Plugin.PlayerName;
-            if (name.Length == 0) name = SteamName.Find();
-            return name.Length == 0 ? "PC Player" : name;
 #endif
+            return PlayerName.Current;
         }
 
 #if EOS

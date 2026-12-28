@@ -16,6 +16,7 @@ namespace Crawlspace2MP
         internal static string SettingsFolder => QuestMod.DataFolder;
         internal static string SavedNetwork { get => QuestSettings.Network; set => QuestSettings.Network = value; }
         internal static string SavedColor { get => QuestSettings.Color; set => QuestSettings.Color = value; }
+        internal static string SavedName { get => QuestSettings.Name; set => QuestSettings.Name = value; }
 #else
     [BepInPlugin(PluginInfo.PLUGIN_GUID, PluginInfo.PLUGIN_NAME, PluginInfo.PLUGIN_VERSION)]
     public class Plugin : BaseUnityPlugin
@@ -39,7 +40,7 @@ namespace Crawlspace2MP
         private static BepInEx.Configuration.ConfigEntry<string> _network, _playerName, _color;
         internal static string SavedNetwork { get => _network.Value; set => _network.Value = value; }
         internal static string SavedColor { get => _color.Value; set => _color.Value = value; }
-        internal static string PlayerName => _playerName.Value.Trim();
+        internal static string SavedName { get => _playerName.Value; set => _playerName.Value = value; }
 
         private void Awake()
         {
@@ -56,7 +57,7 @@ namespace Crawlspace2MP
             }
             _network = Config.Bind("Network", "Network", "",
                 "How to connect: Online or Wifi. The menu changes this. Empty picks the best one available");
-            _playerName = Config.Bind("Network", "PlayerName", "", "Name shown to other players. Empty uses your Steam name");
+            _playerName = Config.Bind("Network", "PlayerName", "", "Name shown to other players. The menu changes this");
             _color = Config.Bind("Player", "Color", "", "The color of your headset. The menu changes this. Empty picks a free one");
 
             Log.LogInfo($"Crawlspace 2 Multiplayer v{PluginInfo.PLUGIN_VERSION} loading...");

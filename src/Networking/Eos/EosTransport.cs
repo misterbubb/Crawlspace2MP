@@ -23,7 +23,8 @@ namespace Crawlspace2MP
         private const int MaxPacketsPerUpdate = 1024;
 
         private readonly IEosBackend _backend;
-        private readonly string _playerName, _version;
+        private readonly string _version;
+        private string _playerName;
         private readonly Func<double> _now;
         private readonly Random _random = new Random(Guid.NewGuid().GetHashCode());
         private readonly EosPackets _packets = new EosPackets();
@@ -53,8 +54,7 @@ namespace Crawlspace2MP
         public EosTransport(IEosBackend backend, string playerName, string version, Func<double> clock = null)
         {
             _backend = backend;
-            _playerName = string.IsNullOrWhiteSpace(playerName) ? "Player" : playerName.Trim();
-            if (_playerName.Length > 32) _playerName = _playerName.Substring(0, 32);
+            SetPlayerName(playerName);
             _version = version;
             var watch = Stopwatch.StartNew();
             _now = clock ?? (() => watch.Elapsed.TotalSeconds);
@@ -78,6 +78,13 @@ namespace Crawlspace2MP
         public bool IsPeerHost(int peerId) => IsInLobby && _peers.TryGetValue(peerId, out var p) && p.User == _hostUser;
         public string GetHostName() => _hostName;
         public string GetPlayerName() => _playerName;
+
+        public void SetPlayerName(string name)
+        {
+            _playerName = string.IsNullOrWhiteSpace(name) ? "Player" : name.Trim();
+            if (_playerName.Length > 32) _playerName = _playerName.Substring(0, 32);
+        }
+
         public string GetLobbyId() => IsInLobby ? _code : "";
         public string GetPeerName(int peerId) => _peers.TryGetValue(peerId, out var p) ? p.Name : "";
 

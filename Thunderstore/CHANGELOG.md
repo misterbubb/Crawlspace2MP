@@ -5,7 +5,7 @@
 ### New menu
 
 - The multiplayer menu is now a wooden board between the two windows at Home, made to look like part of the game: its pixel font, the calendar's arrows and click sound, and wood from the wardrobe.
-- Show one thing at a time: Host, Join and Color, and in a lobby also Players, Rules and Voice. The buttons for what you can do are always along the bottom.
+- Show one thing at a time: Host, Join, Color and Name, and in a lobby Players, Rules, Voice and Color. The buttons for what you can do are always along the bottom.
 - Make all text larger and easier to read in a headset.
 - Add a list of everyone in the lobby that shows who is ready.
 - Show what to do next, such as picking a night or touching the front door.
@@ -13,8 +13,9 @@
 - Turn pages in long lists with the arrows or the right stick.
 - Match the sign on the front door and the Night 0 sign to the new look.
 
-### Your own color
+### Your own name and color
 
+- Type your name on the new Name page, on PC and Quest. It is saved on your device.
 - Pick the color of your headset on the new Color page, with your helmet in front of the menu to try it on. There are ten, one for each player in the largest lobby, and it is remembered.
 - It is painted onto the helmet's shell and the stripe of the headset, with all the dirt and scratches. The lamp, straps and lenses stay as they are.
 - Your face on the minimap and your name on the wrist list have the same color, and so do the lists in the lobby and the results.
@@ -29,7 +30,8 @@
 ### Without Steam
 
 - Remove Steam lobbies and invites. Online does the same for PC and Quest: open games are in the list, and private ones are joined with a code.
-- The mod no longer needs Steam's library, and no longer adds files to the game folder. Your name still comes from Steam, or from `PlayerName` in the config.
+- The mod no longer needs Steam's library, and no longer adds files to the game folder.
+- Your name no longer comes from Steam. Until you type one, you are called something like "PC 482".
 
 ### Fixes
 

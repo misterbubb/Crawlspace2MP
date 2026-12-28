@@ -35,7 +35,7 @@ namespace Crawlspace2MP
         private const byte UdpData = 1, UdpHello = 2, UdpHelloAck = 3;
         private const byte DiscoveryQuery = 1, DiscoveryReply = 2;
 
-        private readonly string _playerName;
+        private volatile string _playerName;
         private readonly string _version;
         private readonly int _sessionPort, _discoveryPort;
         private readonly ConcurrentQueue<Action> _main = new ConcurrentQueue<Action>();
@@ -56,7 +56,7 @@ namespace Crawlspace2MP
 
         public LanTransport(string playerName, string version, int sessionPort = DefaultSessionPort, int discoveryPort = DefaultDiscoveryPort)
         {
-            _playerName = Trim(string.IsNullOrEmpty(playerName) ? "Player" : playerName, 32);
+            SetPlayerName(playerName);
             _version = version;
             _sessionPort = sessionPort;
             _discoveryPort = discoveryPort;
@@ -84,6 +84,7 @@ namespace Crawlspace2MP
         public bool IsPeerHost(int peerId) => IsInLobby && !IsHost && _peers.TryGetValue(peerId, out var p) && p.Id == _hostId;
         public string GetHostName() => _hostName;
         public string GetPlayerName() => _playerName;
+        public void SetPlayerName(string name) => _playerName = Trim(string.IsNullOrEmpty(name) ? "Player" : name, 32);
         public string GetLobbyId() => IsInLobby ? _lobbyId.ToString() : "";
         public string GetPeerName(int peerId) => _peers.TryGetValue(peerId, out var p) ? p.Name : "";
 

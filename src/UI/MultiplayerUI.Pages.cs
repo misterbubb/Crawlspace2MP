@@ -18,12 +18,12 @@ namespace Crawlspace2MP
 
         private int _playerLimit = 4;
         private bool _private = true, _codeShown;
-        private string _typedCode = "";
+        private string _typedCode = "", _typedName = "";
 
         private MenuChoice _limitChoice, _accessChoice, _networkChoice;
         private MenuList _games, _players, _results;
-        private Text _gamesTitle, _typedText, _codeText;
-        private MenuButton _enterCode, _pasteCode, _joinTyped, _showCode;
+        private Text _gamesTitle, _typedText, _codeText, _typedNameText;
+        private MenuButton _enterCode, _pasteCode, _joinTyped, _showCode, _saveName;
         private GameObject _codeArea, _lobbyBar;
         private RectTransform _playersArea;
         private MenuButton _mic, _notReady, _leave;
@@ -62,12 +62,14 @@ namespace Crawlspace2MP
             AddTab(tabs, Page.Rules, "Rules");
             AddTab(tabs, Page.Voice, "Voice");
             AddTab(tabs, Page.Color, "Color");
+            AddTab(tabs, Page.Name, "Name");
             MenuKit.Block(canvas, left, 146f, width, 2f, MenuStyle.Faint);
             var markerArea = MenuKit.Area(canvas, "TabMarker", left, 143f, width, 5f);
             _tabMarker = MenuKit.Block(markerArea, 0f, 0f, 0f, 5f, MenuStyle.White).rectTransform;
 
             BuildHost(AddPage(Page.Host));
             BuildJoin(AddPage(Page.Join));
+            BuildName(AddPage(Page.Name));
             BuildKeypad(AddPage(Page.Keypad));
             BuildJoining(AddPage(Page.Joining));
             BuildPlayers(AddPage(Page.Players));
@@ -197,6 +199,57 @@ namespace Crawlspace2MP
                 _manager.Network?.JoinLobby(id.ToString());
                 _manager.StatusMessage = "Joining";
             }
+        }
+
+        // --- Name ---
+
+        private void BuildName(RectTransform page)
+        {
+            _typedNameText = MenuKit.Label(page, "", 0f, BodyTop, MenuBoard.Inner, 76f, MenuStyle.Title, MenuStyle.White, TextAlignmentOptions.Midline);
+
+            string[] rows = { "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
+            const float height = 64f, gap = 8f;
+            float width = (MenuBoard.Inner - gap * 9f) / 10f, top = BodyTop + 92f;
+            for (int row = 0; row < rows.Length; row++)
+            {
+                // Like on a real keyboard, the row that starts with A is a little to the right.
+                float left = row == 2 ? (width + gap) / 2f : 0f;
+                for (int i = 0; i < rows[row].Length; i++)
+                {
+                    char key = rows[row][i];
+                    AddKey(key.ToString(), left + i * (width + gap), row, width, () => _typedName = PlayerName.Type(_typedName, key));
+                }
+            }
+            AddKey("Delete", 7f * (width + gap), 3, width * 3f + gap * 2f, () =>
+            {
+                if (_typedName.Length > 0) _typedName = _typedName.Substring(0, _typedName.Length - 1);
+            });
+            AddKey("Space", 0f, 4, MenuBoard.Inner, () => _typedName = PlayerName.Type(_typedName, ' '));
+
+            _saveName = BarButton(page, "Save", 0, 1, () =>
+            {
+                Plugin.SavedName = _typedName.Trim();
+                _manager.Network?.SetPlayerName(PlayerName.Current);
+                _manager.StatusMessage = "Name saved";
+                _typedName = "";
+            }, main: true);
+
+            void AddKey(string text, float x, int row, float keyWidth, Action press)
+            {
+                new MenuButton(_board, page, text, x, top + row * (height + gap), keyWidth, height, () =>
+                {
+                    press();
+                    RefreshNow();
+                });
+            }
+        }
+
+        private void RefreshName()
+        {
+            bool typing = _typedName.Length > 0;
+            MenuKit.Write(_typedNameText, typing ? _typedName : _manager.Network?.GetPlayerName());
+            _typedNameText.color = typing ? MenuStyle.White : MenuStyle.Muted;
+            _saveName.Enabled = typing;
         }
 
         // --- Typing a code ---
