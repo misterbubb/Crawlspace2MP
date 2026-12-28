@@ -77,7 +77,7 @@ namespace Crawlspace2MP
         /// <summary>
         /// The space in the game's font is so narrow that words run together. The game types several of them on its own signs.
         /// </summary>
-        public static void Write(Text label, string text)
+        public static void Write(TMP_Text label, string text)
         {
             label.text = (text ?? "").Replace(" ", "   ");
         }

@@ -26,6 +26,7 @@ namespace Crawlspace2MP
         private readonly HashSet<int> _loggedSuppressedGhostPeers = new HashSet<int>();
         private readonly HashSet<int> _suppressedAudioPeers = new HashSet<int>();
         private IVoiceBackend _backend;
+        private float _nextListen;
         private PacketWriter _writer = new PacketWriter(1024 * 24);
 
         /// <summary>Players that this player does not want to hear, until the game is closed.</summary>
@@ -171,6 +172,9 @@ namespace Crawlspace2MP
             var ps = MPManager.Instance?.PlayerSync;
             if (ps == null) return;
 
+            bool listen = Time.realtimeSinceStartup >= _nextListen;
+            if (listen) _nextListen = Time.realtimeSinceStartup + 0.12f;
+
             List<int> dead = null;
             foreach (var kvp in _voicePlayers)
             {
@@ -190,6 +194,7 @@ namespace Crawlspace2MP
                 Vector3? pos = ps.GetRemotePlayerPosition(kvp.Key);
                 if (pos.HasValue) kvp.Value.transform.position = pos.Value;
                 kvp.Value.Volume = ReceiveVolume;
+                if (listen) kvp.Value.Listen(pos, ps.IsRemotePlayerGhost(kvp.Key));
             }
             if (dead != null)
                 foreach (int id in dead) _voicePlayers.Remove(id);
@@ -243,6 +248,8 @@ namespace Crawlspace2MP
         private AudioSource _audioSource;
         private float _receiveVolume = 1f;
 
+        private VoiceEffect _effect;
+
         // Holds samples that are already at the playback rate
         private float[] _ringBuffer;
         private volatile int _writePos = 0;
@@ -257,6 +264,8 @@ namespace Crawlspace2MP
         private float _resampleFrac = 0f;
 
         private const int JITTER_MS = 20; // Milliseconds
+        // Speech piles up while a night loads. Beyond the first limit, all but the newest part is skipped.
+        private const int MaxQueuedMs = 280, KeepQueuedMs = 80;
         private int _jitterSamples;
         private bool _playing = false;
         private float _silenceTimer = 0f;
@@ -271,6 +280,7 @@ namespace Crawlspace2MP
             _bufferSize = _outputRate * 2; // 2 seconds
             _ringBuffer = new float[_bufferSize];
             _jitterSamples = _outputRate * JITTER_MS / 1000;
+            _effect = new VoiceEffect(_outputRate);
 
             _audioSource = gameObject.AddComponent<AudioSource>();
             _audioSource.spatialBlend = 1f;
@@ -286,7 +296,7 @@ namespace Crawlspace2MP
 #if QUEST
             // A streaming clip would call back into the mod from Unity's audio thread. On IL2CPP it is safer
             // to fill a looping clip from Update, slightly ahead of where it is playing.
-            _audioSource.clip = AudioClip.Create($"Voice_{PeerId}", _outputRate, 1, _outputRate, false);
+            _audioSource.clip = AudioClip.Create($"Voice_{PeerId}", _outputRate * ClipSeconds, 1, _outputRate, false);
 #else
             // A short clip keeps the delay low
             var clip = AudioClip.Create(
@@ -338,6 +348,12 @@ namespace Crawlspace2MP
                 // Carried over to the next packet
                 _resampleFrac -= (int)_resampleFrac;
                 if (_resampleFrac < 0) _resampleFrac = 0;
+
+                if (_samplesAvailable > _outputRate * MaxQueuedMs / 1000)
+                {
+                    _samplesAvailable = _outputRate * KeepQueuedMs / 1000;
+                    _readPos = (_writePos - _samplesAvailable + _bufferSize) % _bufferSize;
+                }
             }
 
             _silenceTimer = 0f;
@@ -353,33 +369,33 @@ namespace Crawlspace2MP
                 _samplesAvailable = 0;
                 _playing = false;
                 _resampleFrac = 0f;
+                _effect?.Clear();
             }
             _silenceTimer = 0f;
         }
 
+        /// <summary>Works out how the walls and vents between the two players change the voice. Ghosts are heard clearly.</summary>
+        internal void Listen(Vector3? speaker, bool ghost)
+        {
+            var ears = Camera.main;
+            if (ears == null || !speaker.HasValue) return;
+            var sound = ghost ? Vector2.zero : VoiceSurroundings.Between(speaker.Value, ears.transform.position);
+            _effect.Set(sound.x, sound.y);
+        }
+
         /// <summary>
-        /// Called on Unity's audio thread to fetch the next samples from the ring buffer.
+        /// The next samples to play. Unity's audio thread asks for them on PC, and <see cref="FeedClip"/> on Quest.
         /// </summary>
         private void OnAudioRead(float[] data)
         {
             lock (_lock)
             {
-                if (!_playing)
-                {
-                    if (_samplesAvailable >= _jitterSamples)
-                        _playing = true;
-                    else
-                    {
-                        Array.Clear(data, 0, data.Length);
-                        return;
-                    }
-                }
-
+                if (!_playing && _samplesAvailable >= _jitterSamples) _playing = true;
                 for (int i = 0; i < data.Length; i++)
                 {
-                    if (_samplesAvailable > 0)
+                    if (_playing && _samplesAvailable > 0)
                     {
-                        data[i] = SoftLimit(_ringBuffer[_readPos] * _receiveVolume);
+                        data[i] = _ringBuffer[_readPos];
                         _readPos = (_readPos + 1) % _bufferSize;
                         _samplesAvailable--;
                     }
@@ -389,37 +405,34 @@ namespace Crawlspace2MP
                         _playing = false;
                     }
                 }
+                // Also without speech, so that an echo can fade out.
+                _effect.Process(data);
             }
+            for (int i = 0; i < data.Length; i++) data[i] = SoftLimit(data[i] * _receiveVolume);
         }
 
 #if QUEST
+        // The clip plays in a loop by itself, also while the game stands still to load a night. So that it cannot repeat
+        // what was said, everything that has been played is wiped, and the loop is longer than loading takes.
+        private const int ClipSeconds = 10;
         private const int FeedBlock = 160;          // 10 ms
         private const int FeedAheadMs = 90;
-        private int _feedPosition = -1;
+        private readonly VoiceLoop _loop = new VoiceLoop(MicrophoneVoiceBackend.Rate * ClipSeconds, FeedBlock, MicrophoneVoiceBackend.Rate * FeedAheadMs / 1000);
         private readonly float[] _feed = new float[FeedBlock];
+        private static readonly float[] Nothing = new float[FeedBlock];
         private static QuestFloats _gameFeed;
 
         private void FeedClip()
         {
             var clip = _audioSource != null ? _audioSource.clip : null;
             if (clip == null) return;
-            int length = _outputRate;
-            int lead = _outputRate * FeedAheadMs / 1000;
-            int play = _audioSource.timeSamples;
-            int ahead = _feedPosition < 0 ? -1 : (_feedPosition - play + length) % length;
-            // Fell behind (long frame or scene load): restart just ahead of the play position.
-            if (ahead < 0 || ahead > length / 2)
-            {
-                _feedPosition = (play / FeedBlock + 3) % (length / FeedBlock) * FeedBlock;
-                ahead = (_feedPosition - play + length) % length;
-            }
             if (_gameFeed == null) _gameFeed = new QuestFloats(FeedBlock);
-            while (ahead < lead)
+            int play = _audioSource.timeSamples;
+            while (_loop.NextToWipe(play, out int old)) _gameFeed.Write(clip, old, Nothing);
+            while (_loop.NextToFill(play, out int next))
             {
                 OnAudioRead(_feed);
-                _gameFeed.Write(clip, _feedPosition, _feed);
-                _feedPosition = (_feedPosition + FeedBlock) % length;
-                ahead += FeedBlock;
+                _gameFeed.Write(clip, next, _feed);
             }
         }
 #endif

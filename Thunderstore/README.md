@@ -9,7 +9,7 @@ Online co-op for Crawlspace 2, for up to 10 players. PC and standalone Quest pla
 - **PC and Quest together.** Public games, or private ones with an 8-digit code. No account needed
 - **Wi-Fi.** Games on the same network, without internet
 - **Everything is shared.** Players, puzzles, batteries, monsters and night progress
-- **Proximity voice chat**
+- **Proximity voice chat** that is muffled by walls and echoes in the vents
 - **Ghosts.** Players who die can stay and watch the others
 - **Your own name and color.** Type your name in the menu and pick a color for your headset. Your face on the map matches it, and no two players share one
 - **Results and a wrist list.** See who escaped and what got the others, and who is still alive during a night

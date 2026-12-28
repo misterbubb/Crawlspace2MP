@@ -280,9 +280,7 @@ namespace Crawlspace2MP
 
             foreach (Vector3 position in GetRemotePlayerPositionsNonGhost())
             {
-                bool inMainRoom = position.x > -6.8f && position.x < 0.5f &&
-                    position.z > -4.3f && position.z < 3.1f;
-                if (!inMainRoom)
+                if (!MainRoom.Contains(position))
                 {
                     Plugin.LogDebug($"[Exit] Rejected peer {peerId}'s request; a living player is not in the main room");
                     return;
@@ -496,48 +494,14 @@ namespace Crawlspace2MP
 
             FindMonsters();
 
-            // Sparky starts for everyone at once, then each player has their own
-            bool hasSparky = reader.GetBool();
-            if (hasSparky)
+            // Sparky and Jeff start for everyone at once, then each player has their own
+            if (reader.GetBool())
+                FollowAttack(_sparky, typeof(sparkyBrain).GameField("currentState"), ref _hostSparkyStep, reader.GetInt());
+            if (reader.GetBool())
             {
-                int sparkyState = reader.GetInt();
-
-                if (_sparky != null)
-                {
-                    // Only the start of a hunt is taken over. The local Sparky decides the rest
-                    var stateField = typeof(sparkyBrain).GameField("currentState");
-                    int localState = stateField != null ? (int)stateField.GetValue(_sparky) : 1;
-
-                    if (sparkyState == 2 && localState == 1)
-                    {
-                        stateField?.SetValue(_sparky, sparkyState);
-                    }
-
-                    // The NavMeshAgent stays on, because this Sparky chases the local player
-                }
-            }
-
-            // Jeff starts for everyone at once, then each player has their own
-            bool hasJeff = reader.GetBool();
-            if (hasJeff)
-            {
-                bool bodyVisible = reader.GetBool();
-                int jeffState = reader.GetInt();
-                int totalFlashes = reader.GetInt();
-
-                if (_jeff != null)
-                {
-                    var stateField = typeof(jeffBrain).GameField("currentState");
-                    int localState = stateField != null ? (int)stateField.GetValue(_jeff) : 1;
-
-                    // Only the start of an attack is taken over (state 2)
-                    if (jeffState == 2 && localState == 1)
-                    {
-                        stateField?.SetValue(_jeff, 2);
-                    }
-
-                    // The NavMeshAgent stays on, because this Jeff hunts the local player
-                }
+                reader.GetBool(); // Whether the host's Jeff is showing
+                FollowAttack(_jeff, typeof(jeffBrain).GameField("currentState"), ref _hostJeffStep, reader.GetInt());
+                reader.GetInt(); // His flashes
             }
 
             // Smile is not shared, but the packet has a place for him
@@ -616,13 +580,6 @@ namespace Crawlspace2MP
             }
         }
 
-        private void HandleJeffFlashPacket()
-        {
-            _isReceivingJeffFlash = true;
-            _jeff?.onFlash();
-            _isReceivingJeffFlash = false;
-        }
-
         private void HandleVentSoundPacket(PacketReader reader)
         {
             HandleVentSound(reader);
@@ -659,6 +616,9 @@ namespace Crawlspace2MP
                 _sharedExitContribution = Mathf.Clamp(reader.GetInt(), 0, _sharedExitRequiredTime);
                 if (!_cooperativeEscapeChargingEnabled)
                     _localExitContribution = Mathf.Max(_localExitContribution, _sharedExitContribution);
+                _exitPlayers.Clear();
+                for (int left = Mathf.Clamp(reader.GetInt(), 0, 10); left > 0 && reader.AvailableBytes >= 9; left--)
+                    _exitPlayers.Add(new ExitDoorScreen.Player { Id = unchecked((ulong)reader.GetLong()), Ready = reader.GetBool() });
                 return;
             }
 

@@ -4,7 +4,7 @@ schemaVersion = "0.0.1"
 [package]
 namespace = "Bub"
 name = "Crawlspace2MP"
-versionNumber = "2.2.0"
+versionNumber = "2.3.0"
 description = "Online co-op for up to 10 players, with crossplay between PC and Quest."
 websiteUrl = "https://github.com/misterbubb/Crawlspace2MP"
 

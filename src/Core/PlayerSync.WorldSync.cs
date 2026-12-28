@@ -144,93 +144,67 @@ namespace Crawlspace2MP
             _writer.Put(readyCount);
             _writer.Put(requiredTime);
             _writer.Put(_sharedExitContribution);
+            FillExitPlayers();
+            _writer.Put(_exitPlayers.Count);
+            foreach (var player in _exitPlayers)
+            {
+                _writer.Put(unchecked((long)player.Id));
+                _writer.Put(player.Ready);
+            }
             SendToAllPeers(true);
         }
 
-        private string _lastExitStatus;
+        private string _lastExitNumber;
+        private ExitDoorScreen _exitScreen;
+        // Everyone who is alive, in the same order every time. The host decides who is ready.
+        private readonly List<ExitDoorScreen.Player> _exitPlayers = new List<ExitDoorScreen.Player>();
 
         public void UpdateExitDoorVisual(LeaveDoorControl door)
         {
-            if (door == null || door.doorLeaveRequiredTime <= 0) return;
+            if (door == null || door.doorLeaveRequiredTime <= 0 || door.puzzleCount == null) return;
             if (PuzzleMaster.totalCompletedPuzzles != PuzzleMaster.requiredPuzzles)
-                return; // Preserve the base game's puzzle counter until escape charging begins.
+                return; // Until then, the screen counts puzzles as in the base game.
 
-            int alive = ExitDoorAliveCount;
-            int shareRequired = Mathf.CeilToInt((float)door.doorLeaveRequiredTime / Mathf.Max(1, alive));
-            if (!_cooperativeEscapeChargingEnabled) shareRequired = door.doorLeaveRequiredTime;
-            int ready = ExitDoorReadyCount;
-            bool shareComplete = !_localIsGhost && (_cooperativeEscapeChargingEnabled
-                ? _localExitContribution >= shareRequired
-                : _sharedExitContribution >= shareRequired);
-            bool teamComplete = alive > 0 && ready >= alive;
-            int fillContribution = !_cooperativeEscapeChargingEnabled ? Mathf.Max(_localExitContribution, _sharedExitContribution) : _localExitContribution;
-            float fill = shareRequired > 0 ? Mathf.Clamp01((float)fillContribution / shareRequired) : 0f;
+            int alive = ExitDoorAliveCount, ready = ExitDoorReadyCount;
+            bool open = alive > 0 && ready >= alive;
+            int needed = Mathf.Max(1, GetExitDoorShareRequired());
+            int charged = _cooperativeEscapeChargingEnabled ? _localExitContribution : Mathf.Max(_localExitContribution, _sharedExitContribution);
+            float mine = Mathf.Clamp01((float)charged / needed);
 
-            if (teamComplete) door.setYes();
+            if (open) door.setYes();
             else door.setNo();
-            if (door.doorLeaveHitbox != null) door.doorLeaveHitbox.SetActive(teamComplete);
-            door.canLeave = teamComplete;
-            if (door.fillImg != null) door.fillImg.fillAmount = fill;
-            if (door.fillIcon != null) door.fillIcon.SetActive(_localExitContribution > 0);
-            if (door.greenIcon != null) door.greenIcon.SetActive(teamComplete);
-            if (door.redIcon != null) door.redIcon.SetActive(!teamComplete);
+            if (door.doorLeaveHitbox != null) door.doorLeaveHitbox.SetActive(open);
+            door.canLeave = open;
+            typeof(LeaveDoorControl).GameField("loadingBarLock")?.SetValue(door, charged > 0);
 
-            var loadingLock = typeof(LeaveDoorControl).GameField("loadingBarLock");
-            loadingLock?.SetValue(door, _localExitContribution > 0);
+            if (_exitScreen == null || !_exitScreen.IsOn(door)) _exitScreen = new ExitDoorScreen(door);
+            // Ghosts cannot charge, and somebody who is done has to wait. Both see how many are ready.
+            bool waits = _localIsGhost || (mine >= 1f && _cooperativeEscapeChargingEnabled);
+            string number = open ? "Escape" : waits ? $"{ready} of {alive}" : $"{Mathf.RoundToInt(mine * 100f)}";
+            float ring = _localIsGhost ? (float)ready / Mathf.Max(1, alive) : mine;
+            if (_network.IsHost) FillExitPlayers();
+            _exitScreen.Show(number, ring, open, _exitPlayers, this);
 
-            string status = _localIsGhost
-                ? $"GHOST • {ready}/{alive} READY"
-                : !_cooperativeEscapeChargingEnabled
-                    ? teamComplete ? "TEAM CHARGE DONE" : $"TEAM CHARGE {Mathf.RoundToInt(fill * 100f)}%"
-                    : shareComplete ? $"SHARE DONE • {ready}/{alive} READY"
-                    : $"SHARE {Mathf.RoundToInt(fill * 100f)}% • {ready}/{alive} READY";
-            var puzzleCountField = typeof(LeaveDoorControl).GameField("puzzleCount");
-            object puzzleCount = puzzleCountField?.GetValue(door);
-            if (puzzleCount != null)
+            if (number == _lastExitNumber) return;
+            _lastExitNumber = number;
+            Plugin.LogDebug($"[Exit] {number} (needed={needed}, mine={_localExitContribution}, ready={ready}/{alive})");
+        }
+
+        private void FillExitPlayers()
+        {
+            _exitPlayers.Clear();
+            int needed = GetExitDoorShareRequired();
+            bool together = !_cooperativeEscapeChargingEnabled;
+            bool allReady = together && _sharedExitReadyCount > 0;
+            if (!_localIsGhost)
+                _exitPlayers.Add(new ExitDoorScreen.Player { Id = _network.LocalPlayerId, Ready = together ? allReady : _localExitContribution >= needed });
+            foreach (int peerId in _connectedPeerIds)
             {
-                var labelComponent = puzzleCount as Component;
-                if (labelComponent != null)
-                {
-                    GameFont.CaptureFrom(labelComponent);
-                    if (!_exitLabelOriginalLocalPositions.TryGetValue(door, out var originalPosition))
-                    {
-                        originalPosition = labelComponent.transform.localPosition;
-                        _exitLabelOriginalLocalPositions[door] = originalPosition;
-                        var tmpLabel = labelComponent as TMP_Text;
-                        if (tmpLabel != null)
-                        {
-                            tmpLabel.fontSize = 12f;
-                            tmpLabel.fontSizeMin = 8f;
-                            tmpLabel.fontSizeMax = 12f;
-                            tmpLabel.enableAutoSizing = true;
-                            tmpLabel.enableWordWrapping = false;
-                            tmpLabel.overflowMode = TextOverflowModes.Truncate;
-                            tmpLabel.alignment = TextAlignmentOptions.Center;
-                        }
-                        Plugin.LogDebug($"[Exit] Fitted team-charge label to the door panel (fontSize={tmpLabel?.fontSize}, rect={labelComponent.GetComponent<RectTransform>()?.rect.size})");
-                    }
-                    // Move the existing label out from the panel toward the local
-                    // viewer. A local +Z offset can point into the door on some scenes.
-                    Transform labelTransform = labelComponent.transform;
-                    Transform labelParent = labelTransform.parent;
-                    Vector3 originalWorldPosition = labelParent != null
-                        ? labelParent.TransformPoint(originalPosition)
-                        : originalPosition;
-                    Vector3 toViewer = Camera.main != null
-                        ? Camera.main.transform.position - originalWorldPosition
-                        : labelTransform.forward;
-                    Vector3 outward = labelTransform.forward;
-                    if (Vector3.Dot(outward, toViewer) < 0f) outward = -outward;
-                    labelTransform.position = originalWorldPosition + outward.normalized * 0.18f;
-                }
-                if (status != _lastExitStatus)
-                {
-                    _lastExitStatus = status;
-                    Plugin.LogDebug($"[Exit] {status} (needed={shareRequired}, mine={_localExitContribution}, open={teamComplete})");
-                }
-                var textProperty = puzzleCount.GetType().GetProperty("text");
-                textProperty?.SetValue(puzzleCount, status);
+                if (_remotePlayers.TryGetValue(peerId, out var remote) && remote != null && remote.IsGhost) continue;
+                bool done = _remoteExitContributions.TryGetValue(peerId, out int contribution) && contribution >= needed;
+                _exitPlayers.Add(new ExitDoorScreen.Player { Id = _network.GetPeerPlayerId(peerId), Ready = together ? allReady : done });
             }
+            _exitPlayers.Sort((a, b) => a.Id.CompareTo(b.Id));
         }
 
         // Track which puzzles have been completed to avoid race conditions

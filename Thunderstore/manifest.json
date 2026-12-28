@@ -1,6 +1,6 @@
 {
   "name": "Crawlspace2MP",
-  "version_number": "2.2.0",
+  "version_number": "2.3.0",
   "website_url": "https://github.com/misterbubb/Crawlspace2MP",
   "description": "Online co-op for up to 10 players, with crossplay between PC and Quest.",
   "dependencies": [

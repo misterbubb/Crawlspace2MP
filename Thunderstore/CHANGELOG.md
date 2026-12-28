@@ -1,5 +1,29 @@
 # Changelog
 
+## [2.3.0]
+
+Everyone in a game needs this version.
+
+### Voice chat
+
+- Voices are muffled by walls and corners, and echo in the vents. Around a corner they get clearer bit by bit. Ghosts are always heard clearly.
+- On Quest, a voice no longer repeats over and over while a night loads.
+- Speech that piled up during loading is skipped. Before, a voice could stay behind by up to two seconds.
+
+### Monsters
+
+- Henry hunts whoever is closest to him in the vents. Before, he only went after the host, even when the host was in the main room, and vanished in front of others when the host walked away from him.
+- With a Henry for each player, a teammate in the main room no longer makes yours vanish right in front of you.
+- Dead players no longer see and hear a second Jeff, Sparky or Smile that is not really there.
+- Getting rid of Jeff or Sparky no longer brings the next one right away when the host still has theirs.
+- Flashing your Jeff no longer counts against the next Jeff of somebody else.
+- Jeff stands still from the moment he shows up.
+
+### Exit door
+
+- Redesign the screen while you charge the door. The sign turns from red to green, and everyone who is alive has their smiley on it, which lights up when their share is done.
+- The text is on the screen now, and no longer floats in front of the door.
+
 ## [2.2.0]
 
 ### New menu

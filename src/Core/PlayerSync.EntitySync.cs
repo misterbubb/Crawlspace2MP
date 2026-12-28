@@ -14,7 +14,10 @@ namespace Crawlspace2MP
             if (ShouldControlMonsters) return;
             float positionT = Mathf.Clamp01(Time.deltaTime * 12f);
             float rotationT = Mathf.Clamp01(Time.deltaTime * 12f);
-            if (_hasHenryTarget && _henry != null)
+            // While he has vanished he is moved out of the way very fast, and must not be late when he shows up again.
+            if (_hasHenryTarget && _henry != null && ReadHenryBool(_henry, "resetSwitch"))
+                _henry.transform.position = _targetHenryPosition;
+            else if (_hasHenryTarget && _henry != null)
             {
                 _henry.transform.position = Vector3.Lerp(_henry.transform.position, _targetHenryPosition, positionT);
                 _henry.transform.rotation = Quaternion.Slerp(_henry.transform.rotation, _targetHenryRotation, rotationT);
@@ -163,6 +166,7 @@ namespace Crawlspace2MP
                 _sparky = null;
                 _jeff = null;
                 _smile = null;
+                ResetOwnMonsters();
                 _henry = null;
                 _harold = null;
                 _clown = null;
@@ -182,6 +186,7 @@ namespace Crawlspace2MP
                     _remoteExitContributions[peerId] = 0;
                 _sharedExitAliveCount = 1;
                 _sharedExitReadyCount = 0;
+                _exitPlayers.Clear();
                 _sharedExitRequiredTime = 0;
                 _sharedExitContribution = 0;
                 _lastBroadcastExitAliveCount = -1;
@@ -677,9 +682,6 @@ namespace Crawlspace2MP
             int mask = 0;
             if (!_individualHenryEnabled && IsEntityVisible(_henry != null ? _henry.gameObject : null)) mask |= VIS_HENRY;
             if (IsEntityVisible(_harold != null ? _harold.gameObject : null)) mask |= VIS_HAROLD;
-            if (IsEntityVisible(_sparky != null ? _sparky.gameObject : null)) mask |= VIS_SPARKY;
-            if (IsEntityVisible(_jeff != null ? _jeff.gameObject : null)) mask |= VIS_JEFF;
-            if (IsEntityVisible(_smile != null ? _smile.gameObject : null)) mask |= VIS_SMILE;
             if (SeesClown()) mask |= VIS_CLOWN;
 
             if (_paintingControl == null) return mask;
@@ -786,9 +788,10 @@ namespace Crawlspace2MP
                 ApplyEntityRendererVisibility(_henry != null ? _henry.gameObject : null, (mask & VIS_HENRY) != 0);
             }
             ApplyEntityRendererVisibility(_harold != null ? _harold.gameObject : null, (mask & VIS_HAROLD) != 0);
-            ApplyEntityRendererVisibility(_sparky != null ? _sparky.gameObject : null, (mask & VIS_SPARKY) != 0);
-            ApplyEntityRendererVisibility(_jeff != null ? _jeff.gameObject : null, (mask & VIS_JEFF) != 0);
-            ApplyEntityRendererVisibility(_smile != null ? _smile.gameObject : null, (mask & VIS_SMILE) != 0);
+            // These belong to one player each. The ones here are the ghost's own, which nobody else sees.
+            ApplyEntityRendererVisibility(_sparky != null ? _sparky.gameObject : null, false);
+            ApplyEntityRendererVisibility(_jeff != null ? _jeff.gameObject : null, false);
+            ApplyEntityRendererVisibility(_smile != null ? _smile.gameObject : null, false);
             ApplyEntityRendererVisibility(_clown != null ? _clown.gameObject : null, (mask & VIS_CLOWN) != 0);
 
             int paintingState = GetPaintingStateSignature(mask);

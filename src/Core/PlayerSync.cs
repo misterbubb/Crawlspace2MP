@@ -12,9 +12,6 @@ namespace Crawlspace2MP
     {
         private const int VIS_HENRY = 1 << 0;
         private const int VIS_HAROLD = 1 << 1;
-        private const int VIS_SPARKY = 1 << 2;
-        private const int VIS_JEFF = 1 << 3;
-        private const int VIS_SMILE = 1 << 4;
         private const int VIS_CLOWN = 1 << 5;
         private const int VIS_PAINTING_TALL_1 = 1 << 6;
         private const int VIS_PAINTING_TALL_2 = 1 << 7;
@@ -178,7 +175,6 @@ namespace Crawlspace2MP
         private float _lastIndividualHenrySyncTime;
         private const float INDIVIDUAL_HENRY_SYNC_INTERVAL = 0.05f;
         private bool _applyingRemoteGauntletDeathCue;
-        private readonly Dictionary<LeaveDoorControl, Vector3> _exitLabelOriginalLocalPositions = new Dictionary<LeaveDoorControl, Vector3>(UnityKey<LeaveDoorControl>.Comparer);
 
         // The lobby owner remains the sole monster authority, including while ghosted.
         // Lobby migration elects a replacement if the owner disconnects.
@@ -438,6 +434,7 @@ namespace Crawlspace2MP
         {
             _pendingMonsterAuthorityTransition = false;
             _monsterSyncSequence = 0;
+            ResetOwnMonsters();
             _hasHenryTarget = false;
             _hasHaroldTarget = false;
             _hasMonsterSyncSequence = false;
@@ -538,7 +535,7 @@ namespace Crawlspace2MP
             _ventDoorReceiveTimers.Clear();
             _ventDoorSendLogTimers.Clear();
             _ventDoorReceiveLogTimers.Clear();
-            _exitLabelOriginalLocalPositions.Clear();
+            _exitPlayers.Clear();
             _lastIndividualHenryManageTime = 0f;
             _lastIndividualHenrySyncTime = 0f;
 
@@ -627,7 +624,7 @@ namespace Crawlspace2MP
             _ventDoorReceiveTimers.Clear();
             _ventDoorSendLogTimers.Clear();
             _ventDoorReceiveLogTimers.Clear();
-            _exitLabelOriginalLocalPositions.Clear();
+            _exitPlayers.Clear();
             if (_henry != null)
             {
                 if (!_henry.gameObject.activeSelf) _henry.gameObject.SetActive(true);
@@ -692,6 +689,7 @@ namespace Crawlspace2MP
 
             UpdateSyncedMonsterInterpolation();
             UpdateIndividualHenryMode();
+            UpdateOwnMonsters();
 
             // Smooth crank charge interpolation every frame
             UpdateCrankInterpolation();

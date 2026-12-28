@@ -356,7 +356,8 @@ namespace Crawlspace2MP
                 }
                 yield return Until(() => Num(_quest, "jeff") == 1, 6f);
                 Check(_ok, "Flashing makes Jeff leave", $"{needed} flashes needed");
-                Check(Num(_pc, "jeffFlashes") != pcFlashes, "The PC gets the Quest's Jeff flashes", $"{pcFlashes} before, {Get(_pc, "jeffFlashes")} after");
+                if (Num(_pc, "jeff") != 4)
+                    Check(Num(_pc, "jeffFlashes") == pcFlashes, "The flashes are not saved up for the PC's own Jeff", $"{pcFlashes} before, {Get(_pc, "jeffFlashes")} after");
             }
         }
 
