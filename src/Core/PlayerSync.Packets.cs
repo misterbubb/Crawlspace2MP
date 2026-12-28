@@ -745,6 +745,8 @@ namespace Crawlspace2MP
         {
             bool isGhost = reader.GetBool();
             int deathType = reader.GetInt();
+            bool byPainting = reader.AvailableBytes > 0 && reader.GetBool();
+            if (isGhost) RecordPeerDeath(peerId, deathType, byPainting);
 
             Plugin.LogDebug($"[Death] Received death packet from peer {peerId}: isGhost={isGhost}, deathType={deathType}");
 

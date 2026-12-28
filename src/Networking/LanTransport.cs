@@ -77,7 +77,6 @@ namespace Crawlspace2MP
         public ulong LocalPlayerId { get; }
         public TransportKind Kind => TransportKind.Wifi;
         public string DisplayName => "Wi-Fi";
-        public bool SupportsSteamVoice => false;
         /// <summary>The UDP path is working, so unreliable packets are not falling back to TCP.</summary>
         public bool UdpReady => _session != null && _session.UdpReady;
 
@@ -86,12 +85,7 @@ namespace Crawlspace2MP
         public string GetHostName() => _hostName;
         public string GetPlayerName() => _playerName;
         public string GetLobbyId() => IsInLobby ? _lobbyId.ToString() : "";
-        public List<string> GetConnectedPlayerNames()
-        {
-            var names = new List<string>();
-            foreach (var p in _peers.Values) names.Add(p.Name);
-            return names;
-        }
+        public string GetPeerName(int peerId) => _peers.TryGetValue(peerId, out var p) ? p.Name : "";
 
         public event Action<int> OnPeerConnected;
         public event Action<int> OnPeerDisconnected;
@@ -142,7 +136,7 @@ namespace Crawlspace2MP
             }
         }
 
-        public void StartHost(int port = 0, int maxPlayers = 4, bool friendsOnly = true)
+        public void StartHost(int port = 0, int maxPlayers = 4, bool codeOnly = true)
         {
             Initialize();
             if (IsRunning) return;
@@ -188,13 +182,8 @@ namespace Crawlspace2MP
             Connect(endpoint.Address.ToString(), endpoint.Port);
         }
 
-        public void ProcessPendingJoin() { }
-        public void BecomeHost() { }
         public void LockLobby() { if (IsHost) { IsLobbyLocked = true; _session?.SetLocked(true); } }
         public void UnlockLobby() { if (IsHost) { IsLobbyLocked = false; _session?.SetLocked(false); } }
-        public void InviteFriends() { }
-        public bool InvitePlayer(ulong playerId) => false;
-        public List<JoinableGame> GetInvitablePlayers() => new List<JoinableGame>();
         public List<JoinableGame> GetJoinableGames() => _discovery?.Snapshot() ?? new List<JoinableGame>();
 
         // ------------------------------------------------------------------ sending
@@ -971,8 +960,6 @@ namespace Crawlspace2MP
                 var game = new JoinableGame
                 {
                     Name = name,
-                    PlayerId = id,
-                    IsInGame = true,
                     IsJoinable = sameVersion && !locked && players < max,
                     LobbyId = MakeLobbyId(from.Address, port),
                     Status = !sameVersion ? $"v{version}" : locked ? "In a night" : players >= max ? "Full" : $"{players} / {max}"

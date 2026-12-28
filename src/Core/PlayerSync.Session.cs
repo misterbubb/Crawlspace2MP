@@ -7,6 +7,13 @@ using Object = UnityEngine.Object;
 
 namespace Crawlspace2MP
 {
+    public class LobbyPlayer
+    {
+        public ulong Id;
+        public string Name;
+        public bool IsLocal, IsHost, IsReady;
+    }
+
     public partial class PlayerSync
     {
         public void SetCooperativeEscapeChargingEnabled(bool enabled)
@@ -46,6 +53,23 @@ namespace Crawlspace2MP
 
             Plugin.Log.LogInfo($"[Ready] Local player {(ready ? "ready" : "not ready")} for night selection {calenderControl.nightSelected}");
             return true;
+        }
+
+        /// <summary>Everyone in the lobby and whether they are ready, starting with the local player.</summary>
+        public List<LobbyPlayer> GetLobbyPlayers()
+        {
+            var players = new List<LobbyPlayer>();
+            if (_network == null || !_network.IsRunning) return players;
+            players.Add(new LobbyPlayer { Id = _network.LocalPlayerId, Name = _network.GetPlayerName(), IsLocal = true, IsHost = _network.IsHost, IsReady = _localReadyForNight });
+            foreach (int peerId in _connectedPeerIds)
+                players.Add(new LobbyPlayer
+                {
+                    Id = _network.GetPeerPlayerId(peerId),
+                    Name = _network.GetPeerName(peerId),
+                    IsHost = _network.IsPeerHost(peerId),
+                    IsReady = _network.IsHost ? _readyPeers.Contains(peerId) : _remoteReadyPlayers.Contains(_network.GetPeerPlayerId(peerId))
+                });
+            return players;
         }
 
         public void ResetDoorReadyState()
@@ -94,6 +118,9 @@ namespace Crawlspace2MP
             _writer.Put(ReadyPlayerTotal);
             _writer.Put(calenderControl.nightSelected);
             _writer.Put(_readyPeers.Contains(peerId));
+            _writer.Put((byte)ReadyPlayerCount);
+            if (_localReadyForNight) _writer.Put((long)_network.LocalPlayerId);
+            foreach (int readyPeer in _readyPeers) _writer.Put((long)_network.GetPeerPlayerId(readyPeer));
             byte[] data = _writer.GetBytes();
             _network.SendTo(peerId, data, true);
         }
@@ -105,6 +132,9 @@ namespace Crawlspace2MP
             int totalCount = reader.GetInt();
             int night = reader.GetInt();
             bool localReadyAccepted = reader.GetBool();
+            _remoteReadyPlayers.Clear();
+            for (int left = reader.AvailableBytes > 0 ? reader.GetByte() : 0; left > 0 && reader.AvailableBytes >= 8; left--)
+                _remoteReadyPlayers.Add((ulong)reader.GetLong());
             bool nightChanged = _remoteReadyNight != night;
             if (nightChanged)
             {
@@ -165,6 +195,7 @@ namespace Crawlspace2MP
         private void ClearDoorReadyState(bool broadcast)
         {
             _readyPeers.Clear();
+            _remoteReadyPlayers.Clear();
             _localReadyForNight = false;
             _localReadyConfirmed = false;
             _remoteReadyCount = 0;
@@ -247,6 +278,8 @@ namespace Crawlspace2MP
             }
 
             calenderControl.nightSelected = night;
+            // Like the game does here. Otherwise the hint at Home stays on paintings after one has killed the player.
+            homePainting.lastDeathID = 0;
             IsLoadingFromSync = true;
             _lastScene = "Home";
             movement.startLeaveCour(sceneName);
@@ -309,13 +342,13 @@ namespace Crawlspace2MP
             return true;
         }
 
-        public bool CycleActiveGameMode()
+        public bool CycleActiveGameMode(int step = 1)
         {
             if (!CanEditModifiers) return false;
             var modes = new List<string> { GameModeRegistry.StandardId, GameModeRegistry.GauntletId };
             modes.AddRange(GameModeRegistry.GetModes().Where(mode => IsModeAvailableToAllPeers(mode.Id)).Select(mode => mode.Id));
             int index = modes.FindIndex(id => id.Equals(_activeGameModeId, StringComparison.OrdinalIgnoreCase));
-            return SetActiveGameMode(modes[(index + 1 + modes.Count) % modes.Count]);
+            return SetActiveGameMode(modes[(index + step + modes.Count) % modes.Count]);
         }
 
         private bool IsModeAvailableToAllPeers(string modeId)
@@ -534,6 +567,7 @@ namespace Crawlspace2MP
                 }
             }
 
+            RecordFailedNight();
             _gauntletNightsCompleted = 1;
             _gauntletWipeInProgress = true;
             _gauntletRestartPhase = 1;
@@ -556,6 +590,7 @@ namespace Crawlspace2MP
                  !SceneManager.GetActiveScene().name.Equals("Home", StringComparison.OrdinalIgnoreCase)))
                 return;
 
+            RecordFailedNight();
             _gauntletNightsCompleted = 1;
             _gauntletWipeInProgress = true;
             bool alreadyHome = SceneManager.GetActiveScene().name.Equals("Home", StringComparison.OrdinalIgnoreCase);

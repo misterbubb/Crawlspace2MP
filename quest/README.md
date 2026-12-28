@@ -35,7 +35,7 @@ Tested on Quest 3 with game version 1.9. Quest 2, Pro and 3S should work but hav
 ## Step 3: Play
 
 1. Put the headset on, then start the game. The multiplayer menu is on the wall at Home.
-2. Set **NETWORK** to **Online** to play with anyone on PC or Quest.
+2. On the **Host** page, set **Network** to **Online** to play with anyone on PC or Quest.
 3. Host a game or join one. Allow the microphone if you want to talk.
 
 Everyone needs the same version of the mod.
@@ -53,5 +53,9 @@ Everyone needs the same version of the mod.
 - **Stuck on the loading screen the first time:** give it 10 minutes with the headset on. Then close the game and start it again. You don't need to patch it again.
 - **The game closes while it is starting:** start it again and keep the headset on. This can happen when the headset loses tracking during the start.
 - **No multiplayer menu:** check that `Crawlspace2MP.Quest.dll` is in `MelonLoader/com.DefaultCompany.VRFighter/Mods`.
-- **Online is missing under NETWORK:** download the zip again and repeat step 2.
+- **Online is missing under Network:** download the zip again and repeat step 2.
 - **Anything else:** [report it](https://github.com/misterbubb/Crawlspace2MP/issues) and attach the newest `mp_` log file from `MelonLoader/com.DefaultCompany.VRFighter/UserData/Crawlspace2MP`.
+
+## About online play
+
+Online play uses Epic Online Services. To connect players, Epic gets the name you play under and a random ID for your device, and others in your lobby can see the name. You don't need an account. The Epic Online Services SDK is copyright Epic Games, Inc. It comes "as is", without any warranty from Epic, and may only be used as part of this mod.

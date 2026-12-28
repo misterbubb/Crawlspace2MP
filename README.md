@@ -7,10 +7,11 @@ This is an unofficial community mod. Everyone in a game needs the same version o
 ## Features
 
 - **PC and Quest together.** Public games, or private ones with an 8-digit code. No account needed
-- **Steam and Wi-Fi.** Steam lobbies and invites on PC, and games on the same network without internet
+- **Wi-Fi.** Games on the same network, without internet
 - **Everything is shared.** Players, puzzles, batteries, monsters and night progress
 - **Proximity voice chat**
 - **Ghosts.** Players who die can stay and watch the others
+- **Results and a wrist list.** See who escaped and what got the others, and who is still alive during a night
 - **Session rules.** Team exit charging, a Henry for each player, Gauntlet, and whether ghosts can talk to the living
 - **Custom game modes** through a [public API](docs/GAME-MODES.md)
 
@@ -24,12 +25,11 @@ Finish Night 0 on your own first. After that, the multiplayer menu is on the wal
 
 ## Playing together
 
-The **NETWORK** button in the menu chooses how you connect:
+**Network** on the Host page chooses how you connect. It applies to joining too:
 
 | Network | Who can join | Good to know |
 | --- | --- | --- |
 | Online | PC and Quest, anywhere | Uses Epic Online Services, without an Epic account |
-| Steam | PC | Friends list, invites and Steam voice. Steam must be running |
 | Wi-Fi | PC and Quest on the same network | Works without internet |
 
 The host picks the number of players, who can join, and the session rules.
@@ -50,7 +50,9 @@ Ask in the [Discord](https://discord.com/invite/BDZ6NjegeR), or [open an issue](
 
 ## License and privacy
 
-The mod is released under the [MIT License](LICENSE). [Third-party notices](THIRD-PARTY-NOTICES.md) lists the libraries it uses and what is sent to Epic when you play online.
+The mod is released under the [MIT License](LICENSE). It is not affiliated with Kiririn, Epic Games or Meta.
+
+Online play uses Epic Online Services. To connect players, Epic gets the name you play under and a random ID for your device, and others in your lobby can see the name. You don't need an account. The Epic Online Services SDK is copyright Epic Games, Inc. It comes "as is", without any warranty from Epic, and may only be used as part of this mod.
 
 ## Support
 

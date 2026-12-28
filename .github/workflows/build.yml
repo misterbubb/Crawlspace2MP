@@ -92,10 +92,6 @@ jobs:
           try { Expand-Archive -LiteralPath references.zip -DestinationPath lib -Force -ErrorAction Stop }
           catch { throw 'The configured archive URL did not return a ZIP. Check that it points to the archive file and that its access token can read the file.' }
           Remove-Item references.zip
-          $steamDll = Join-Path lib 'steam_api64.dll'
-          if (-not (Test-Path $steamDll -PathType Leaf)) { throw 'Reference archive is missing steam_api64.dll at its root.' }
-          New-Item -ItemType Directory -Path Thunderstore/BepInEx/patchers/Crawlspace2MP -Force | Out-Null
-          Copy-Item $steamDll Thunderstore/BepInEx/patchers/Crawlspace2MP/steam_api64.dll -Force
           $assetBundle = Join-Path lib 'mpassets'
           if (-not (Test-Path $assetBundle -PathType Leaf)) { throw 'Reference archive is missing the required mpassets bundle at its root.' }
           Copy-Item $assetBundle mpassets -Force
@@ -121,54 +117,23 @@ jobs:
           }
           elseif ($missing.Count -gt 0) { Write-Host "Not in the reference archive, so parts of the mod are skipped: $($missing -join ', ')" }
           if (Test-Path lib/quest/mpassets.quest) { Copy-Item lib/quest/mpassets.quest quest/mpassets.quest -Force }
-      - name: Build solution
-        run: dotnet build Crawlspace2MP.sln -c Release
-      - name: Build for Quest
-        if: hashFiles('lib/quest/interop/Assembly-CSharp.dll') != ''
-        run: dotnet build quest/Crawlspace2MP.Quest.csproj -c Release
-      - name: Check package inputs
+      - name: Build
+        run: dotnet build
+      - name: Check what was built
         shell: pwsh
+        env:
+          IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.version != '' }}
         run: |
-          $required = @('Thunderstore/manifest.json', 'Thunderstore/README.md', 'Thunderstore/icon.png', 'Thunderstore/BepInEx/plugins/Crawlspace2MP/Crawlspace2MP.dll', 'Thunderstore/BepInEx/plugins/Crawlspace2MP/Facepunch.Steamworks.Win64.dll', 'Thunderstore/BepInEx/plugins/Crawlspace2MP/mpassets', 'Thunderstore/BepInEx/patchers/Crawlspace2MP/Crawlspace2MP.Preload.dll', 'Thunderstore/BepInEx/patchers/Crawlspace2MP/steam_api64.dll')
+          $pc = 'artifacts/stage/Crawlspace2MP/BepInEx/plugins/Crawlspace2MP'
+          $required = @("$pc/Crawlspace2MP.dll", "$pc/mpassets", 'artifacts/release/Bub-Crawlspace2MP-*.zip')
+          if ($env:IS_RELEASE -eq 'true') { $required += "$pc/EOSSDK-Win64-Shipping.dll", 'artifacts/release/Crawlspace2MP-Quest-*.zip' }
           $missing = $required | Where-Object { -not (Test-Path $_) }
-          if ($missing.Count -gt 0) { throw "Build did not produce required package files: $($missing -join ', ')" }
-      - name: Check release inputs
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
-        shell: pwsh
-        run: |
-          $required = @('Thunderstore/BepInEx/plugins/Crawlspace2MP/EOSSDK-Win64-Shipping.dll', 'artifacts/quest/Crawlspace2MP.Quest.dll', 'artifacts/quest/README.md', 'artifacts/quest/THIRD-PARTY-NOTICES.md')
-          $missing = $required | Where-Object { -not (Test-Path $_) }
-          if ($missing.Count -gt 0) { throw "Build did not produce required release files: $($missing -join ', ')" }
-      - name: Upload successful build files
+          if ($missing.Count -gt 0) { throw "The build is missing: $($missing -join ', ')" }
+      - name: Upload build
         uses: actions/upload-artifact@v4
         with:
           name: Crawlspace2MP-build-${{ github.sha }}
-          path: Thunderstore/BepInEx/
-          if-no-files-found: error
-          retention-days: 30
-      - name: Build Thunderstore package
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
-        shell: pwsh
-        env:
-          THUNDERSTORE_NAMESPACE: ${{ vars.THUNDERSTORE_NAMESPACE }}
-          BUILD_VERSION: ${{ inputs.version || github.ref_name }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:THUNDERSTORE_NAMESPACE)) { throw 'Configure repository variable THUNDERSTORE_NAMESPACE before creating a release build.' }
-          dotnet tool install tcli --version 0.2.4 --tool-path artifacts/tools
-          $version = $env:BUILD_VERSION.TrimStart('v')
-          .\artifacts\tools\tcli.exe build --config-path Thunderstore/thunderstore.toml --package-version $version --package-namespace $env:THUNDERSTORE_NAMESPACE
-          $package = Get-ChildItem Thunderstore/build -Filter "*-$version.zip" | Select-Object -First 1
-          if ($null -eq $package) { throw "TCLI did not create a package for version $version." }
-          Copy-Item $package.FullName "Crawlspace2MP-${{ inputs.version || github.ref_name }}.zip" -Force
-          Compress-Archive -Path artifacts/quest/* -DestinationPath "Crawlspace2MP-Quest-${{ inputs.version || github.ref_name }}.zip" -Force
-      - name: Upload validated build
-        if: success() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
-        uses: actions/upload-artifact@v4
-        with:
-          name: Crawlspace2MP-${{ inputs.version || github.ref_name }}
-          path: |
-            Crawlspace2MP-${{ inputs.version || github.ref_name }}.zip
-            Crawlspace2MP-Quest-${{ inputs.version || github.ref_name }}.zip
+          path: artifacts/release/
           if-no-files-found: error
           retention-days: 30
 
@@ -184,7 +149,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Crawlspace2MP-${{ github.ref_name }}
+          name: Crawlspace2MP-build-${{ github.sha }}
           path: .
       - name: Publish GitHub release
         env:
@@ -207,6 +172,6 @@ jobs:
           }
           if ($notes.Count -eq 0) { throw "Thunderstore/CHANGELOG.md has no entry for $version" }
           Set-Content -Path release-notes.md -Value $notes -Encoding utf8
-          $releaseArgs = @('release', 'create', $tag, "Crawlspace2MP-$tag.zip", "Crawlspace2MP-Quest-$tag.zip", '--title', "Crawlspace2MP $tag", '--notes-file', 'release-notes.md')
+          $releaseArgs = @('release', 'create', $tag, "Bub-Crawlspace2MP-$version.zip", "Crawlspace2MP-Quest-$version.zip", '--title', "Crawlspace2MP $tag", '--notes-file', 'release-notes.md')
           if ($tag -match '-') { $releaseArgs += '--prerelease' }
           gh @releaseArgs

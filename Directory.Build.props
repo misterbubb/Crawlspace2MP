@@ -1,0 +1,37 @@
+<Project>
+  <!-- Shared by the PC and the Quest build. Everything they make goes into the artifacts folder. -->
+  <Import Project="Directory.Build.user.props" Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.user.props')" />
+
+  <PropertyGroup>
+    <Root>$(MSBuildThisFileDirectory)</Root>
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ReleaseDir>$(Root)artifacts\release\</ReleaseDir>
+    <Manifest>$([System.IO.File]::ReadAllText('$(Root)Thunderstore\manifest.json'))</Manifest>
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($(Manifest), '"version_number":\s*"([^"]+)"').Groups.get_Item(1).Value)</Version>
+
+    <LangVersion>12</LangVersion>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <!-- Online play needs Epic's C# SDK. Without it the mod builds with Wi-Fi only. -->
+  <PropertyGroup Condition="Exists('$(Root)lib\eos\csharp')">
+    <DefineConstants>$(DefineConstants);EOS;EOS_PLATFORM_WINDOWS_64</DefineConstants>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- The mod's Epic settings are built into it. They come from the local folder, or else from the game's config folder. -->
+  <PropertyGroup>
+    <EosSettings>$(Root)local\Crawlspace2MP.eos.txt</EosSettings>
+    <EosSettings Condition="!Exists('$(EosSettings)') and '$(GamePath)' != ''">$(GamePath)\BepInEx\config\Crawlspace2MP.eos.txt</EosSettings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(Root)src\**\*.cs;$(Root)lib\eos\csharp\**\*.cs" />
+    <EmbeddedResource Include="$(EosSettings)" LogicalName="Crawlspace2MP.eos.txt" Condition="Exists('$(EosSettings)')" />
+  </ItemGroup>
+</Project>

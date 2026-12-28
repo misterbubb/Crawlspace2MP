@@ -131,105 +131,77 @@ namespace Crawlspace2MP
         }
     }
 
-    // Friends on the minimap, each in their own color
+    /// <summary>Teammates on the minimap, each with a face in their own color and their name next to the map.</summary>
     [HarmonyPatch(typeof(MinimapControl), "setMapIconPos")]
     public class MinimapFriendPatch
     {
-        private static List<GameObject> _friendIndicators = new List<GameObject>();
-        private static MinimapControl _lastMinimapControl;
+        private static readonly List<GameObject> Dots = new List<GameObject>();
+        private static MinimapControl _minimap;
+        private static WristList _list;
 
-        // One for each of up to 10 players
-        private static readonly UnityEngine.Color[] PLAYER_COLORS = new UnityEngine.Color[]
+        // One for each of the up to 9 others. Yellow is the player's own face, and pink comes last because the map is drawn in it.
+        private static readonly Color[] Colors =
         {
-            UnityEngine.Color.cyan,
-            new UnityEngine.Color(1f, 0.5f, 0f),    // orange
-            new UnityEngine.Color(1f, 1f, 0f),       // yellow
-            new UnityEngine.Color(1f, 0.3f, 1f),     // pink
-            new UnityEngine.Color(0.5f, 1f, 0.5f),   // light green
-            new UnityEngine.Color(0.6f, 0.4f, 1f),   // purple
-            new UnityEngine.Color(1f, 1f, 1f),        // white
-            new UnityEngine.Color(0.3f, 0.7f, 1f),   // light blue
-            new UnityEngine.Color(1f, 0.7f, 0.7f),   // salmon
+            Color.cyan,
+            new Color(1f, 0.5f, 0f),     // orange
+            new Color(0.2f, 1f, 0.2f),   // green
+            Color.white,
+            new Color(0.35f, 0.55f, 1f), // blue
+            new Color(1f, 0.7f, 0.7f),   // salmon
+            new Color(0.6f, 0.4f, 1f),   // purple
+            new Color(0.6f, 1f, 0.8f),   // mint
+            new Color(1f, 0.3f, 1f),     // pink
         };
 
         public static void Cleanup()
         {
-            foreach (var ind in _friendIndicators)
-            {
-                if (ind != null) Object.Destroy(ind);
-            }
-            _friendIndicators.Clear();
-            _lastMinimapControl = null;
+            foreach (var dot in Dots)
+                if (dot != null) Object.Destroy(dot);
+            Dots.Clear();
+            _minimap = null;
+            _list = null;
         }
 
         static void Postfix(MinimapControl __instance)
         {
-            if (MPManager.Instance?.PlayerSync == null) return;
-            if (MPManager.Instance?.Network == null || !MPManager.Instance.Network.IsRunning) return;
+            var playerSync = MPManager.Instance?.PlayerSync;
+            if (playerSync == null || __instance.minimap == null || !__instance.minimap.activeSelf) return;
 
-            if (__instance.minimap == null || !__instance.minimap.activeSelf)
-            {
-                foreach (var ind in _friendIndicators)
-                    if (ind != null) ind.SetActive(false);
-                return;
-            }
-
-            if (_lastMinimapControl != __instance)
+            if (_minimap != __instance)
             {
                 Cleanup();
-                _lastMinimapControl = __instance;
+                _minimap = __instance;
             }
 
-            var remotePositions = MPManager.Instance.PlayerSync.GetRemotePlayerPositions();
+            // Also runs outside a session, to clear the map after leaving one.
+            bool inSession = MPManager.Instance.IsRunning;
+            var teammates = inSession ? playerSync.GetTeammates() : new List<PlayerSync.Teammate>();
+            while (Dots.Count < teammates.Count) Dots.Add(CreateDot(__instance, Colors[Dots.Count % Colors.Length]));
 
-            while (_friendIndicators.Count < remotePositions.Count)
+            for (int i = 0; i < Dots.Count; i++)
             {
-                int idx = _friendIndicators.Count;
-                var ind = Object.Instantiate(__instance.playerIndicator, __instance.playerIndicator.transform.parent);
-                ind.name = $"FriendIndicator_{idx}";
-
-                var color = idx < PLAYER_COLORS.Length ? PLAYER_COLORS[idx] : UnityEngine.Color.white;
-
-                var sr = ind.GetComponent<SpriteRenderer>();
-                if (sr != null) sr.color = color;
-                var rend = ind.GetComponent<Renderer>();
-                if (rend != null && rend.material != null) rend.material.color = color;
-#if QUEST
-                // IL2CPP lists components as their base type, so ask for the UI base class directly.
-                var graphic = ind.GetComponent<UnityEngine.UI.Graphic>();
-                if (graphic != null) graphic.color = color;
-#else
-                foreach (var comp in ind.GetComponents<Component>())
-                {
-                    var colorProp = comp.GetType().GetProperty("color");
-                    if (colorProp != null && colorProp.PropertyType == typeof(UnityEngine.Color))
-                    {
-                        colorProp.SetValue(comp, color);
-                        break;
-                    }
-                }
-#endif
-
-                _friendIndicators.Add(ind);
+                Vector3? position = i < teammates.Count ? teammates[i].Position : null;
+                if (Dots[i].activeSelf != position.HasValue) Dots[i].SetActive(position.HasValue);
+                if (!position.HasValue) continue;
+                Dots[i].transform.localPosition = new Vector3(
+                    position.Value.x * 15.4f + __instance.xOffest, position.Value.z * 15.52f + __instance.yOffset, 0f);
+                var image = Dots[i].GetComponent<UnityEngine.UI.Image>();
+                if (image != null) image.color = teammates[i].IsGhost ? MenuStyle.Muted : Colors[i % Colors.Length];
             }
 
-            for (int i = 0; i < _friendIndicators.Count; i++)
-            {
-                if (i < remotePositions.Count)
-                {
-                    Vector3 wp = remotePositions[i];
-                    _friendIndicators[i].transform.localPosition = new Vector3(
-                        wp.x * 15.4f + __instance.xOffest,
-                        wp.z * 15.52f + __instance.yOffset,
-                        0f
-                    );
-                    _friendIndicators[i].SetActive(true);
-                }
-                else
-                {
-                    _friendIndicators[i].SetActive(false);
-                }
-            }
+            if ((_list == null || !_list.Alive) && inSession && __instance.minimapRect != null) _list = new WristList(__instance.minimapRect);
+            _list?.Refresh(teammates, MPManager.Instance.Network, playerSync.IsLocalGhost, Colors);
+        }
+
+        private static GameObject CreateDot(MinimapControl minimap, Color color)
+        {
+            var dot = Object.Instantiate(minimap.playerIndicator, minimap.playerIndicator.transform.parent);
+            dot.name = "MP_Teammate";
+            var image = dot.GetComponent<UnityEngine.UI.Image>();
+            if (image == null) return dot;
+            image.sprite = Smiley.Sprite;
+            image.color = color;
+            return dot;
         }
     }
 
@@ -515,7 +487,7 @@ namespace Crawlspace2MP
     }
 
     /// <summary>
-    /// Block painting death for ghosts
+    /// Block painting death for ghosts, and remember that it was a painting for everyone else
     /// </summary>
     [HarmonyPatch(typeof(paintingControl), "killPlayer")]
     public class GhostPaintingDeathBlockPatch
@@ -523,6 +495,7 @@ namespace Crawlspace2MP
         static bool Prefix()
         {
             if (TestMode.Survives("Painting")) return false;
+            PlayerSync.DyingToPainting = true;
             var playerSync = MPManager.Instance?.PlayerSync;
             if (playerSync != null && playerSync.IsLocalGhost)
             {
@@ -531,6 +504,8 @@ namespace Crawlspace2MP
             }
             return true;
         }
+
+        static void Postfix() => PlayerSync.DyingToPainting = false;
     }
 
     /// <summary>

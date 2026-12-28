@@ -9,13 +9,11 @@ Put these under `lib/quest`. None of them belong in the repository:
 | `lib/quest/loader` | `MelonLoader/net8` from LemonLoader's `melon_data.zip` |
 | `lib/quest/interop` | The game's generated assemblies: `adb pull /sdcard/MelonLoader/com.DefaultCompany.VRFighter/MelonLoader/Il2CppAssemblies lib/quest/interop` |
 
-```powershell
-dotnet build quest/Crawlspace2MP.Quest.csproj -c Release
-```
+After that, `dotnet build` in the main folder also builds the Quest version. See [Building from source](../docs/BUILDING.md).
 
 Use the files from LemonLoader 0.6.5.1. The next LemonLoader moves to a new major version of Il2CppInterop, so expect to adapt the mod for it.
 
-The result is staged under `artifacts/quest`. For online play, add Epic's SDK as described in [`lib/README.md`](../lib/README.md). For the helmet, run `python quest/make_quest_assets.py mpassets quest/mpassets.quest` once.
+For the helmet, run `python quest/make_quest_assets.py mpassets quest/mpassets.quest` once.
 
 ## Notes for contributors
 

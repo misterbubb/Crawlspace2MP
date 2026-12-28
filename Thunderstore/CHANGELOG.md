@@ -1,5 +1,35 @@
 # Changelog
 
+## [2.2.0]
+
+### New menu
+
+- The multiplayer menu is now a wooden board between the two windows at Home, made to look like part of the game: its pixel font, the calendar's arrows and click sound, and wood from the wardrobe.
+- Show one thing at a time: Host and Join, and in a lobby Players, Rules and Voice. The buttons for what you can do are always along the bottom.
+- Make all text larger and easier to read in a headset.
+- Add a list of everyone in the lobby that shows who is ready.
+- Show what to do next, such as picking a night or touching the front door.
+- Type game codes on a normal keypad, and show them as two groups of four digits.
+- Turn pages in long lists with the arrows or the right stick.
+- Match the sign on the front door and the Night 0 sign to the new look.
+
+### Playing together
+
+- Show the results of the night when everyone is back Home: who escaped, what killed the others and how long they lasted. It also counts each player's escapes since the lobby opened.
+- Show everyone's name next to the minimap on your wrist, with who is still alive.
+- Mute single players from the Players page. This only changes what you hear.
+
+### Without Steam
+
+- Remove Steam lobbies and invites. Online does the same for PC and Quest: open games are in the list, and private ones are joined with a code.
+- The mod no longer needs Steam's library, and no longer adds files to the game folder. Your name still comes from Steam, or from `PlayerName` in the config.
+
+### Fixes
+
+- The faces on the minimap now have the right colors, which match the names next to it. Dead players turn gray.
+- The menu, its laser and the signs no longer show through when the screen fades to black.
+- The hint at Home no longer stays on paintings for the rest of the session after a painting has killed you.
+
 ## [2.1.0]
 
 ### Play together on PC and Quest

@@ -26,7 +26,7 @@ public sealed class LastAliveMode : GameModeBase
     public override string Id => "example.lastalive";
     public override string ProtocolVersion => "1";
     public override string DisplayName => "LAST ALIVE";
-    public override string Description => "A short explanation shown in the session rules panel.";
+    public override string Description => "A short explanation shown on the Rules page.";
 
     public override void OnPlayerDeath(GameModeContext context, int peerId, bool localPlayer, int deathType)
     {

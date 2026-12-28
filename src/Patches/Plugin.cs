@@ -35,8 +35,9 @@ namespace Crawlspace2MP
 
 #if !QUEST
         internal static string SettingsFolder => BepInEx.Paths.ConfigPath;
-        private static BepInEx.Configuration.ConfigEntry<string> _network;
+        private static BepInEx.Configuration.ConfigEntry<string> _network, _playerName;
         internal static string SavedNetwork { get => _network.Value; set => _network.Value = value; }
+        internal static string PlayerName => _playerName.Value.Trim();
 
         private void Awake()
         {
@@ -52,7 +53,8 @@ namespace Crawlspace2MP
                 BepInEx.Logging.Logger.Listeners.Add(new TestErrorCounter());
             }
             _network = Config.Bind("Network", "Network", "",
-                "How to connect: Online, Steam or Wifi. The NETWORK button in the menu changes this. Empty picks the best one available");
+                "How to connect: Online or Wifi. The menu changes this. Empty picks the best one available");
+            _playerName = Config.Bind("Network", "PlayerName", "", "Name shown to other players. Empty uses your Steam name");
 
             Log.LogInfo($"Crawlspace 2 Multiplayer v{PluginInfo.PLUGIN_VERSION} loading...");
             if (TestMode.Any) SoloTestHost.RunWithoutHeadset(new Harmony(PluginInfo.PLUGIN_GUID + ".solotest"));
@@ -159,6 +161,6 @@ namespace Crawlspace2MP
     {
         public const string PLUGIN_GUID = "com.crawlspace2.multiplayer";
         public const string PLUGIN_NAME = "Crawlspace2MP";
-        public const string PLUGIN_VERSION = "2.1.0";
+        public const string PLUGIN_VERSION = "2.2.0";
     }
 }

@@ -1,6 +1,8 @@
 # Files needed for building
 
-The files below belong to others, so they are not in this repository and Git ignores them. Copy them here from your own game and BepInEx installation.
+The files below belong to others, so they are not in this repository and Git ignores them.
+
+The files from the game and BepInEx are found by themselves once `GamePath` is set in `Directory.Build.user.props`. Copy them here only if you build on a PC without the game.
 
 ## From `Crawlspace 2_Data/Managed/`
 
@@ -42,7 +44,7 @@ Download the SDK yourself from the [Epic developer portal](https://dev.epicgames
 | `lib/eos/libEOSSDK.so` | The Android SDK, `arm64-v8a` |
 | `lib/eos/classes.dex` (and `classes2.dex`, ...) | The Android SDK's Java classes and the AndroidX libraries they need, converted with Android's `d8` tool |
 
-The mod's own Epic credentials go in `local/Crawlspace2MP.eos.txt` and are built into the DLL. Players can read them there, as in any game that uses Epic, so give the client only the `Peer2Peer` policy and nothing that can manage the product. Never commit the file.
+The mod's own Epic credentials go in `local/Crawlspace2MP.eos.txt`, or in `BepInEx/config/Crawlspace2MP.eos.txt` of your game, and are built into the DLL. Players can read them there, as in any game that uses Epic, so give the client only the `Peer2Peer` policy and nothing that can manage the product. Never commit the file.
 
 ```
 ProductId=
@@ -58,6 +60,6 @@ See [`quest/BUILDING.md`](../quest/BUILDING.md).
 
 ## Private archive for GitHub Actions
 
-The archive is extracted into `lib`, so its root holds the DLLs above plus `steam_api64.dll` and the mod's `mpassets` bundle. The workflow rejects an archive missing any of those.
+The archive is extracted into `lib`, so its root holds the DLLs above plus the mod's `mpassets` bundle. The workflow rejects an archive missing any of those.
 
 Release builds also need `eos/` and `quest/` in the archive, laid out as above, with `mpassets.quest` in `quest/`. Keep the archive and its contents out of the Git repository.

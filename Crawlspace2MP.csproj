@@ -1,228 +1,33 @@
 <Project Sdk="Microsoft.NET.Sdk">
-
+  <!-- The PC version, a BepInEx 5 plugin. quest/Crawlspace2MP.Quest.csproj builds the same code for Quest. -->
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>
-    <AssemblyName>Crawlspace2MP</AssemblyName>
-    <LangVersion>latest</LangVersion>
-    <GamePluginsDir Condition="'$(GamePluginsDir)' == ''"></GamePluginsDir>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- The Quest build's files. Without this, its Unity assemblies are picked up in place of the PC ones. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);quest\**;quest-dump\**;lib\quest\**;artifacts\**</DefaultItemExcludes>
+    <ReleaseName>Bub-Crawlspace2MP</ReleaseName>
+    <ModFolder>BepInEx\plugins\Crawlspace2MP\</ModFolder>
   </PropertyGroup>
 
-  <Import Project="Directory.Build.user.props" Condition="Exists('Directory.Build.user.props')" />
-
-  <PropertyGroup>
-    <GamePluginDir Condition="'$(GamePluginDir)' == '' and '$(GamePluginsDir)' != ''">$(GamePluginsDir)\Crawlspace2MP</GamePluginDir>
+  <!-- From the installed game when GamePath is set, or else from lib. See lib/README.md. -->
+  <PropertyGroup Condition="'$(GamePath)' != ''">
+    <GameDlls>$(GamePath)\VRFighter_Data\Managed\</GameDlls>
+    <BepInExDlls>$(GamePath)\BepInEx\core\</BepInExDlls>
+    <AssetBundle>$(GamePath)\$(ModFolder)mpassets</AssetBundle>
   </PropertyGroup>
-
-  <!-- Exclude folders that shouldn't be compiled -->
-  <ItemGroup>
-    <Compile Remove="Assembly-CSharp\**" />
-    <Compile Remove="src\Preloader\**" />
-    <Compile Remove="crawlspace2decompiledunityproject\**" />
-    <EmbeddedResource Remove="src\Preloader\**" />
-    <EmbeddedResource Remove="crawlspace2decompiledunityproject\**" />
-    <None Remove="src\Preloader\**" />
-    <None Remove="crawlspace2decompiledunityproject\**" />
-  </ItemGroup>
-
-  <!-- Online play. Epic's C# SDK (its Source folder) goes in lib\eos\csharp; without it the mod builds without Online. -->
-  <PropertyGroup Condition="Exists('lib\eos\csharp')">
-    <DefineConstants>$(DefineConstants);EOS;EOS_PLATFORM_WINDOWS_64</DefineConstants>
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  <PropertyGroup Condition="'$(GamePath)' == ''">
+    <GameDlls>lib\</GameDlls>
+    <BepInExDlls>lib\</BepInExDlls>
   </PropertyGroup>
-  <ItemGroup>
-    <EmbeddedResource Include="local\Crawlspace2MP.eos.txt" LogicalName="Crawlspace2MP.eos.txt" Condition="Exists('local\Crawlspace2MP.eos.txt')" />
-  </ItemGroup>
-
-  <!-- Debug configuration -->
-  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
-    <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
-    <Optimize>false</Optimize>
-    <DebugType>full</DebugType>
+  <PropertyGroup Condition="Exists('mpassets')">
+    <AssetBundle>mpassets</AssetBundle>
   </PropertyGroup>
-
-  <!-- Release configuration - minimal logging -->
-  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
-    <DefineConstants>$(DefineConstants);RELEASE</DefineConstants>
-    <Optimize>true</Optimize>
-    <DebugType>none</DebugType>
-  </PropertyGroup>
-
-  <!-- Stage package files without writing into the live game installation. -->
-  <Target Name="StageThunderstore" AfterTargets="Build">
-    <MakeDir Directories="Thunderstore\BepInEx\plugins\Crawlspace2MP" />
-    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
-          DestinationFolder="Thunderstore\BepInEx\plugins\Crawlspace2MP\"
-          SkipUnchangedFiles="false"
-          Condition="Exists('$(OutputPath)$(AssemblyName).dll')" />
-    <Copy SourceFiles="$(OutputPath)Facepunch.Steamworks.Win64.dll"
-          DestinationFolder="Thunderstore\BepInEx\plugins\Crawlspace2MP\"
-          SkipUnchangedFiles="true"
-          Condition="Exists('$(OutputPath)Facepunch.Steamworks.Win64.dll')" />
-    <Copy SourceFiles="lib\eos\EOSSDK-Win64-Shipping.dll"
-          DestinationFolder="Thunderstore\BepInEx\plugins\Crawlspace2MP\"
-          SkipUnchangedFiles="true"
-          Condition="Exists('lib\eos\EOSSDK-Win64-Shipping.dll')" />
-    <Copy SourceFiles="mpassets"
-          DestinationFolder="Thunderstore\BepInEx\plugins\Crawlspace2MP\"
-          SkipUnchangedFiles="true"
-          Condition="Exists('mpassets')" />
-    <Copy SourceFiles="$(GamePluginDir)\mpassets"
-          DestinationFolder="Thunderstore\BepInEx\plugins\Crawlspace2MP\"
-          SkipUnchangedFiles="true"
-          Condition="'$(GamePluginDir)' != '' and !Exists('mpassets') and Exists('$(GamePluginDir)\mpassets')" />
-    <Message Text="Staged mod files under Thunderstore\BepInEx" Importance="high" />
-  </Target>
-
-  <!-- Local installation is opt-in so CI and normal builds never write to a game install. -->
-  <Target Name="InstallToLocalGame" AfterTargets="Build" Condition="'$(GamePluginsDir)' != '' and Exists('$(GamePluginsDir)')">
-    <MakeDir Directories="$(GamePluginDir)" />
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GamePluginDir)" SkipUnchangedFiles="false" />
-    <Copy SourceFiles="$(OutputPath)Facepunch.Steamworks.Win64.dll" DestinationFolder="$(GamePluginDir)"
-          SkipUnchangedFiles="true" Condition="Exists('$(OutputPath)Facepunch.Steamworks.Win64.dll')" />
-    <ItemGroup>
-      <LocalMPAsset Include="mpassets\**\*" />
-    </ItemGroup>
-    <Copy SourceFiles="@(LocalMPAsset)"
-          DestinationFiles="@(LocalMPAsset->'$(GamePluginDir)\mpassets\%(RecursiveDir)%(Filename)%(Extension)')"
-          SkipUnchangedFiles="true" Condition="'@(LocalMPAsset)' != ''" />
-    <Message Text="Installed $(AssemblyName).dll to $(GamePluginDir)" Importance="high" />
-  </Target>
-
-  <Target Name="ReportMissingLocalGameInstall" AfterTargets="Build" Condition="'$(GamePluginsDir)' != '' and !Exists('$(GamePluginsDir)')">
-    <Message Text="Local game plugin folder not found; skipped install to $(GamePluginDir)" Importance="high" />
-  </Target>
 
   <ItemGroup>
-    <!-- BepInEx references - copy these from your BepInEx/core folder -->
-    <Reference Include="BepInEx">
-      <HintPath>lib\BepInEx.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="0Harmony">
-      <HintPath>lib\0Harmony.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    
-    <!-- Unity references - copy from Crawlspace 2_Data/Managed -->
-    <Reference Include="UnityEngine">
-      <HintPath>lib\UnityEngine.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.CoreModule">
-      <HintPath>lib\UnityEngine.CoreModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.IMGUIModule">
-      <HintPath>lib\UnityEngine.IMGUIModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.PhysicsModule">
-      <HintPath>lib\UnityEngine.PhysicsModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.InputLegacyModule">
-      <HintPath>lib\UnityEngine.InputLegacyModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.XRModule">
-      <HintPath>lib\UnityEngine.XRModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    
-    <!-- Game assembly - copy from Crawlspace 2_Data/Managed -->
-    <Reference Include="Assembly-CSharp">
-      <HintPath>lib\Assembly-CSharp.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    
-    <!-- New Input System -->
-    <Reference Include="Unity.InputSystem">
-      <HintPath>lib\Unity.InputSystem.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    
-    <!-- XR Management for flatscreen mode -->
-    <Reference Include="Unity.XR.Management">
-      <HintPath>lib\Unity.XR.Management.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    
-    <!-- Video module for TV sync -->
-    <Reference Include="UnityEngine.VideoModule">
-      <HintPath>lib\UnityEngine.VideoModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    
-    <!-- AI module for NavMeshAgent -->
-    <Reference Include="UnityEngine.AIModule">
-      <HintPath>lib\UnityEngine.AIModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    
-    <!-- Audio module -->
-    <Reference Include="UnityEngine.AudioModule">
-      <HintPath>lib\UnityEngine.AudioModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    
-    <!-- Animation module for Animator -->
-    <Reference Include="UnityEngine.AnimationModule">
-      <HintPath>lib\UnityEngine.AnimationModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    
-    <!-- UI module for Image component -->
-    <Reference Include="UnityEngine.UI">
-      <HintPath>lib\UnityEngine.UI.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    
-    <!-- UI Module for Canvas -->
-    <Reference Include="UnityEngine.UIModule">
-      <HintPath>lib\UnityEngine.UIModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-
-    <Reference Include="Unity.TextMeshPro">
-      <HintPath>lib\Unity.TextMeshPro.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-
-    <Reference Include="UnityEngine.TextCoreFontEngineModule">
-      <HintPath>lib\UnityEngine.TextCoreFontEngineModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-
-    <Reference Include="UnityEngine.TextCoreTextEngineModule">
-      <HintPath>lib\UnityEngine.TextCoreTextEngineModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    
-    <!-- Text Rendering for TextAnchor/FontStyle -->
-    <Reference Include="UnityEngine.TextRenderingModule">
-      <HintPath>lib\UnityEngine.TextRenderingModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    
-    <!-- AssetBundle module for custom models -->
-    <Reference Include="UnityEngine.AssetBundleModule">
-      <HintPath>lib\UnityEngine.AssetBundleModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    
-    <!-- XR Interaction Toolkit for VR input -->
-    <Reference Include="Unity.XR.Interaction.Toolkit">
-      <HintPath>lib\Unity.XR.Interaction.Toolkit.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
+    <Reference Include="$(GameDlls)Assembly-CSharp.dll;$(GameDlls)UnityEngine*.dll;$(GameDlls)Unity.*.dll" Private="false" />
+    <Reference Include="$(BepInExDlls)BepInEx.dll;$(BepInExDlls)0Harmony.dll" Private="false" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Facepunch.Steamworks for Steam networking -->
-    <PackageReference Include="Facepunch.Steamworks" Version="2.3.3" />
+    <ReleaseFile Include="Thunderstore\manifest.json;Thunderstore\icon.png;Thunderstore\README.md;Thunderstore\CHANGELOG.md;LICENSE" />
+    <ReleaseFile Include="$(AssetBundle)" Folder="$(ModFolder)" Condition="'$(AssetBundle)' != ''" />
+    <ReleaseFile Include="lib\eos\EOSSDK-Win64-Shipping.dll" Folder="$(ModFolder)" Condition="Exists('lib\eos\EOSSDK-Win64-Shipping.dll')" />
   </ItemGroup>
-
 </Project>

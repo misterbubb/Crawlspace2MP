@@ -23,7 +23,7 @@ What actually happens.
 ## Environment
 - **Mod Version**: 
 - **Platform**: PC / Quest standalone
-- **Network**: Online / Steam / Wi-Fi
+- **Network**: Online / Wi-Fi
 - **Role**: Host / Client
 - **VR Headset**: 
 

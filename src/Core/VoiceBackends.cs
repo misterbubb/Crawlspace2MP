@@ -1,8 +1,5 @@
 using System;
 using UnityEngine;
-#if !QUEST
-using Steamworks;
-#endif
 
 namespace Crawlspace2MP
 {
@@ -18,47 +15,8 @@ namespace Crawlspace2MP
         byte[] Decode(byte[] chunk);
     }
 
-#if !QUEST
-    /// <summary>Steam Voice, used in Steam lobbies.</summary>
-    internal sealed class SteamVoiceBackend : IVoiceBackend
-    {
-        private int _sampleRate;
-
-        public int SampleRate
-        {
-            get
-            {
-                if (_sampleRate == 0 && SteamClient.IsValid)
-                {
-                    try
-                    {
-                        _sampleRate = (int)SteamUser.OptimalSampleRate;
-                        if (_sampleRate == 0) _sampleRate = 24000;
-                        Plugin.LogDebug($"[Voice] Steam rate={_sampleRate}, Unity rate={AudioSettings.outputSampleRate}");
-                    }
-                    catch (Exception ex)
-                    {
-                        Plugin.Log.LogError($"[Voice] Sample rate error: {ex.Message}");
-                        _sampleRate = 24000;
-                    }
-                }
-                return _sampleRate;
-            }
-        }
-
-        public void SetRecording(bool recording) => SteamUser.VoiceRecord = recording;
-        public byte[] ReadChunk() => SteamUser.HasVoiceData ? SteamUser.ReadVoiceDataBytes() : null;
-
-        public byte[] Decode(byte[] chunk)
-        {
-            using (var ms = new System.IO.MemoryStream())
-                return SteamUser.DecompressVoice(chunk, ms) > 0 ? ms.ToArray() : null;
-        }
-    }
-#endif
-
     /// <summary>
-    /// Unity microphone plus ADPCM, used where Steam is not available. The microphone records into a looping
+    /// Unity microphone plus ADPCM. The microphone records into a looping
     /// clip and is left running for the rest of the game once it has started: on Quest, stopping and
     /// destroying a recording was the last thing the diagnostics probe did before a native crash.
     /// </summary>

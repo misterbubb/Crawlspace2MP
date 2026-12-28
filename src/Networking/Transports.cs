@@ -10,9 +10,6 @@ namespace Crawlspace2MP
         private const string OnlineGuard = "online";
         private static readonly List<TransportKind> _available = new List<TransportKind>();
         private static double _guardUntil = -1;
-#if !QUEST
-        private static SteamTransport _steam;
-#endif
 #if EOS
         private static EosConfig _eos;
 #endif
@@ -36,9 +33,6 @@ namespace Crawlspace2MP
                 WriteTemplate();
             }
 #endif
-#if !QUEST
-            _available.Add(TransportKind.Steam);
-#endif
             _available.Add(TransportKind.Wifi);
         }
 
@@ -46,10 +40,6 @@ namespace Crawlspace2MP
         public static TransportKind Startup()
         {
             var kind = _available[0];
-#if !QUEST
-            // Launched from a Steam invite.
-            if (Array.IndexOf(Environment.GetCommandLineArgs(), "+connect_lobby") >= 0) return TransportKind.Steam;
-#endif
             if (TestMode.Any)
             {
                 // Always online when it is available, whatever is chosen in the menu or happened last time.
@@ -59,7 +49,8 @@ namespace Crawlspace2MP
             return kind == TransportKind.Online && CrashGuard.Crashed(OnlineGuard) ? After(kind) : kind;
         }
 
-        public static TransportKind After(TransportKind kind) => _available[(_available.IndexOf(kind) + 1) % _available.Count];
+        public static TransportKind After(TransportKind kind, int step = 1) =>
+            _available[(_available.IndexOf(kind) + step + _available.Count) % _available.Count];
 
         /// <summary>The player picked this one in the menu, so it also gets another chance after a crash.</summary>
         public static void Chosen(TransportKind kind)
@@ -78,9 +69,6 @@ namespace Crawlspace2MP
         /// <summary>Clears the crash marker once online play has been running for a while.</summary>
         public static void Update(INetworkTransport active)
         {
-#if !QUEST
-            if (active.Kind != TransportKind.Steam) _steam?.UpdateInactive();
-#endif
             if (_guardUntil < 0) return;
             // Signed in means that all the risky steps are over. Closing the game now is not a crash.
             bool signedIn = active.Kind == TransportKind.Online && active.LocalPlayerId != 0;
@@ -99,16 +87,12 @@ namespace Crawlspace2MP
                 case TransportKind.Online:
                     return new EosTransport(EosSdkBackend.Get(_eos), PlayerName(), PluginInfo.PLUGIN_VERSION);
 #endif
-#if !QUEST
-                case TransportKind.Steam:
-                    return _steam ?? (_steam = new SteamTransport());
-#endif
                 default:
                     return new LanTransport(PlayerName(), PluginInfo.PLUGIN_VERSION);
             }
         }
 
-        /// <summary>Lets go of a transport that is being replaced. Steam stays, because it can only start once.</summary>
+        /// <summary>Lets go of a transport that is being replaced.</summary>
         public static void Release(INetworkTransport transport)
         {
             if (transport is LanTransport lan) lan.Dispose();
@@ -121,9 +105,9 @@ namespace Crawlspace2MP
             return QuestSettings.PlayerName;
 #else
             if (TestMode.Auto) return TestMode.HostName;
-            if (_steam == null) _steam = new SteamTransport();
-            string name = _steam.Initialize() ? _steam.GetPlayerName() : "";
-            return string.IsNullOrEmpty(name) || name == "Unknown" ? "PC Player" : name;
+            string name = Plugin.PlayerName;
+            if (name.Length == 0) name = SteamName.Find();
+            return name.Length == 0 ? "PC Player" : name;
 #endif
         }
 

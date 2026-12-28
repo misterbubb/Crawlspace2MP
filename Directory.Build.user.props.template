@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
-    <!-- Set these paths on your machine. This file is ignored by Git. -->
-    <GamePluginsDir></GamePluginsDir>
-    <GameInstallDir></GameInstallDir>
+    <!-- Copy this file to Directory.Build.user.props, which Git ignores, and name the folder of your game.
+         The build then takes the game's and BepInEx's files from there. -->
+    <GamePath>D:\SteamLibrary\steamapps\common\Crawlspace 2</GamePath>
   </PropertyGroup>
 </Project>

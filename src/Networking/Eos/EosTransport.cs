@@ -7,7 +7,7 @@ namespace Crawlspace2MP
     /// <summary>
     /// Internet play for PC and Quest together through Epic Online Services. Nobody needs an Epic account: each
     /// device signs in anonymously. Players find each other by lobby code or in the list of public games, and
-    /// then every player talks to every other one directly or through Epic's relays, like the Steam transport.
+    /// then every player talks to every other one directly or through Epic's relays.
     /// </summary>
     public sealed class EosTransport : INetworkTransport
     {
@@ -64,7 +64,6 @@ namespace Crawlspace2MP
 
         public TransportKind Kind => TransportKind.Online;
         public string DisplayName => "Online";
-        public bool SupportsSteamVoice => false;
         public bool IsRunning { get; private set; }
         public bool IsHost { get; private set; }
         public bool IsJoining { get; private set; }
@@ -80,12 +79,7 @@ namespace Crawlspace2MP
         public string GetHostName() => _hostName;
         public string GetPlayerName() => _playerName;
         public string GetLobbyId() => IsInLobby ? _code : "";
-        public List<string> GetConnectedPlayerNames()
-        {
-            var names = new List<string>();
-            foreach (var p in _peers.Values) names.Add(p.Name);
-            return names;
-        }
+        public string GetPeerName(int peerId) => _peers.TryGetValue(peerId, out var p) ? p.Name : "";
 
         public event Action<int> OnPeerConnected;
         public event Action<int> OnPeerDisconnected;
@@ -232,8 +226,8 @@ namespace Crawlspace2MP
 
         // ------------------------------------------------------------------ hosting and joining
 
-        /// <summary>friendsOnly hides the game from the public list; it can then be joined only with its code.</summary>
-        public void StartHost(int port = 0, int maxPlayers = 4, bool friendsOnly = true)
+        /// <summary>codeOnly hides the game from the public list; it can then be joined only with its code.</summary>
+        public void StartHost(int port = 0, int maxPlayers = 4, bool codeOnly = true)
         {
             if (IsRunning) return;
             if (!Initialize()) { OnJoinFailed?.Invoke("Online play is not available"); return; }
@@ -243,7 +237,7 @@ namespace Crawlspace2MP
             var attributes = new Dictionary<string, string>
             {
                 [KeyVersion] = _version, [KeyHost] = _playerName, [KeyCode] = code,
-                [KeyListed] = friendsOnly ? "0" : "1", [KeyLocked] = "0"
+                [KeyListed] = codeOnly ? "0" : "1", [KeyLocked] = "0"
             };
             WhenSignedIn(() =>
             {
@@ -256,13 +250,11 @@ namespace Crawlspace2MP
                     _code = code;
                     _hostUser = _backend.LocalUser;
                     _hostName = _playerName;
-                    Plugin.Log?.LogInfo($"[EOS] Hosting a {(friendsOnly ? "code-only" : "public")} game");
+                    Plugin.Log?.LogInfo($"[EOS] Hosting a {(codeOnly ? "code-only" : "public")} game");
                     OnLobbyCreated?.Invoke(code);
                 });
             });
         }
-
-        public void Connect(string address, int port) => JoinLobby(address);
 
         public void JoinLobby(string code)
         {
@@ -309,7 +301,6 @@ namespace Crawlspace2MP
             foreach (string user in _backend.GetMembers(lobbyId)) Greet(user);
         }
 
-        public void ProcessPendingJoin() { }
 
         public void LockLobby() => SetLocked(true);
         public void UnlockLobby() => SetLocked(false);
@@ -326,7 +317,6 @@ namespace Crawlspace2MP
                 if (error != null) Plugin.Log?.LogWarning($"[EOS] Could not update the lobby ({key}): {error}");
             });
 
-        public void BecomeHost() => CheckOwner();
 
         private void CheckOwner()
         {
@@ -372,7 +362,7 @@ namespace Crawlspace2MP
                 bool full = lobby.Members >= lobby.MaxMembers;
                 games.Add(new JoinableGame
                 {
-                    Name = lobby.Get(KeyHost), LobbyId = code, IsInGame = true,
+                    Name = lobby.Get(KeyHost), LobbyId = code,
                     IsJoinable = sameVersion && !locked && !full,
                     Status = !sameVersion ? "v" + lobby.Get(KeyVersion) : locked ? "In a night" : full ? "Full" : $"{lobby.Members} / {lobby.MaxMembers}"
                 });
@@ -381,9 +371,6 @@ namespace Crawlspace2MP
             return games;
         }
 
-        public List<JoinableGame> GetInvitablePlayers() => new List<JoinableGame>();
-        public bool InvitePlayer(ulong playerId) => false;
-        public void InviteFriends() { }
 
         // ------------------------------------------------------------------ players
 
@@ -592,7 +579,7 @@ namespace Crawlspace2MP
                     break;
                 case MsgPong:
                     if (peer == null) return;
-                    // One way, like the Steam transport reports it.
+                    // One way, not there and back.
                     peer.Ping = (int)Math.Max(0, Math.Min(9999, (_now() - reader.GetDouble()) * 500));
                     int worst = 0;
                     foreach (var p in _peers.Values) worst = Math.Max(worst, p.Ping);

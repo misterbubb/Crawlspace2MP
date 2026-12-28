@@ -50,8 +50,8 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($env:TCLI_AUTH_TOKEN)) { throw 'Set the thunderstore-release environment secret TCLI_AUTH_TOKEN.' }
           $releaseTag = gh release view $tag --json tagName --jq .tagName
           if ($LASTEXITCODE -ne 0 -or $releaseTag.Trim() -ne $tag) { throw "No GitHub release exists for exact tag $tag." }
-          gh release download $tag --pattern "Crawlspace2MP-$tag.zip" --dir .
-          if (-not (Test-Path "Crawlspace2MP-$tag.zip")) { throw "Validated release package Crawlspace2MP-$tag.zip is missing." }
+          gh release download $tag --pattern "Bub-Crawlspace2MP-$version.zip" --dir .
+          if (-not (Test-Path "Bub-Crawlspace2MP-$version.zip")) { throw "Validated release package Bub-Crawlspace2MP-$version.zip is missing." }
       - name: Install official Thunderstore CLI
         run: dotnet tool install tcli --version 0.2.4 --tool-path artifacts/tools
       - name: Publish validated release package
@@ -63,4 +63,4 @@ jobs:
         run: |
           $tag = $env:RELEASE_TAG
           $version = $tag.Substring(1)
-          .\artifacts\tools\tcli.exe publish --file "Crawlspace2MP-$tag.zip" --package-namespace $env:THUNDERSTORE_NAMESPACE --package-version $version --config-path Thunderstore/thunderstore.toml
+          .\artifacts\tools\tcli.exe publish --file "Bub-Crawlspace2MP-$version.zip" --package-namespace $env:THUNDERSTORE_NAMESPACE --package-version $version --config-path Thunderstore/thunderstore.toml

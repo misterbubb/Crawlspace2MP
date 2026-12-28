@@ -10,6 +10,12 @@ For maintainers.
 
 A release has two files: the Thunderstore package for PC, and `Crawlspace2MP-Quest` for the headset.
 
+## By hand
+
+1. Run `dotnet build`. Both files are in `artifacts/release`.
+2. Test them, then create a GitHub release with the version as its tag and attach both.
+3. Upload the `Bub-Crawlspace2MP` file to Thunderstore.
+
 ## With GitHub Actions
 
 Pushing a `vMAJOR.MINOR.PATCH` tag builds both files and prepares a GitHub release. **Actions > Build and validate** builds them without releasing. **Actions > Publish to Thunderstore** then uploads the package of an existing GitHub release, so a release can also stay on GitHub only.

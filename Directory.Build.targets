@@ -1,0 +1,24 @@
+<Project>
+  <Target Name="CheckVersion" BeforeTargets="CoreCompile">
+    <Error Text="The version in src/Patches/Plugin.cs is not $(Version), the one in Thunderstore/manifest.json."
+           Condition="!$([System.IO.File]::ReadAllText('$(Root)src\Patches\Plugin.cs').Contains('PLUGIN_VERSION = &quot;$(Version)&quot;'))" />
+  </Target>
+
+  <Target Name="CheckEosSettings" BeforeTargets="CoreCompile" Condition="!Exists('$(EosSettings)') and '$(SkipQuest)' != 'true'">
+    <Warning Text="No Epic settings were found, so Online will be missing from this build. See lib/README.md." />
+  </Target>
+
+  <!-- Each project lists what belongs in its zip as ReleaseFile items, with their folder inside the zip as Folder. -->
+  <Target Name="MakeRelease" AfterTargets="Build" Condition="'$(ReleaseName)' != '' and '@(ReleaseFile)' != ''">
+    <PropertyGroup>
+      <StageDir>$(Root)artifacts\stage\$(MSBuildProjectName)\</StageDir>
+      <ReleaseZip>$(ReleaseDir)$(ReleaseName)-$(Version).zip</ReleaseZip>
+    </PropertyGroup>
+    <RemoveDir Directories="$(StageDir)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(StageDir)$(ModFolder)" />
+    <Copy SourceFiles="@(ReleaseFile)" DestinationFiles="@(ReleaseFile->'$(StageDir)%(Folder)%(Filename)%(Extension)')" />
+    <MakeDir Directories="$(ReleaseDir)" />
+    <ZipDirectory SourceDirectory="$(StageDir)" DestinationFile="$(ReleaseZip)" Overwrite="true" />
+    <Message Text="Made $(ReleaseZip)" Importance="high" />
+  </Target>
+</Project>

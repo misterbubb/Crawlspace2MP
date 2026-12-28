@@ -4,12 +4,9 @@ using System.Collections.Generic;
 namespace Crawlspace2MP
 {
     /// <summary>How players find each other. The menu words itself by this.</summary>
-    public enum TransportKind { Online, Steam, Wifi }
+    public enum TransportKind { Online, Wifi }
 
-    /// <summary>
-    /// Platform-agnostic network transport interface.
-    /// Implemented by EosTransport and LanTransport (PC and Quest) and SteamTransport (PC only).
-    /// </summary>
+    /// <summary>A way to connect players: EosTransport over the internet, or LanTransport on the same network.</summary>
     public interface INetworkTransport
     {
         // --- State ---
@@ -34,10 +31,8 @@ namespace Crawlspace2MP
 
         // --- Capabilities ---
         TransportKind Kind { get; }
-        /// <summary>Short name for status messages, for example "Steam".</summary>
+        /// <summary>Short name for status messages, for example "Online".</summary>
         string DisplayName { get; }
-        /// <summary>True when Steam Voice is available to every player in the lobby.</summary>
-        bool SupportsSteamVoice { get; }
 
         // --- Core events (peer ID based) ---
         event Action<int> OnPeerConnected;
@@ -64,14 +59,11 @@ namespace Crawlspace2MP
         void Update();
 
         // --- Hosting / Joining ---
-        void StartHost(int port = 0, int maxPlayers = 4, bool friendsOnly = true);
-        void Connect(string address, int port);
+        void StartHost(int port = 0, int maxPlayers = 4, bool codeOnly = true);
         void Disconnect();
         void LockLobby();
         void UnlockLobby();
         void JoinLobby(string lobbyId);
-        void ProcessPendingJoin();
-        void BecomeHost();
 
         // --- Sending data ---
         void SendToAll(byte[] data, bool reliable = true);
@@ -80,21 +72,16 @@ namespace Crawlspace2MP
         // --- Info ---
         string GetLobbyId();
         string GetPlayerName();
-        List<string> GetConnectedPlayerNames();
-        void InviteFriends();
+        string GetPeerName(int peerId);
 
-        // --- Joinable games and invites ---
+        // --- Joinable games ---
         List<JoinableGame> GetJoinableGames();
-        List<JoinableGame> GetInvitablePlayers();
-        bool InvitePlayer(ulong playerId);
     }
 
-    /// <summary>One row in the lobby browser or invite list.</summary>
+    /// <summary>One row in the list of games to join.</summary>
     public class JoinableGame
     {
         public string Name;
-        public ulong PlayerId;
-        public bool IsInGame;
         public bool IsJoinable;
         public ulong LobbyId;
         public string Status;

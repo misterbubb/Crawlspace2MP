@@ -191,7 +191,7 @@ namespace Crawlspace2MP
                 var labelComponent = puzzleCount as Component;
                 if (labelComponent != null)
                 {
-                    MultiplayerUI.CaptureExitDoorFont(labelComponent);
+                    GameFont.CaptureFrom(labelComponent);
                     if (!_exitLabelOriginalLocalPositions.TryGetValue(door, out var originalPosition))
                     {
                         originalPosition = labelComponent.transform.localPosition;
@@ -622,7 +622,9 @@ namespace Crawlspace2MP
             _writer.Put(MpPacketType.DeathGhost);
             _writer.Put(isGhost);
             _writer.Put(deathType);
+            _writer.Put(DyingToPainting);
             SendToAllPeers(true);
+            if (isGhost) RecordDeath(_network.LocalPlayerId, deathType, DyingToPainting);
             Plugin.LogDebug($"[Death] Sent death notification: deathType={deathType}");
 
             if (isGhost) TriggerGauntletWipe("local player", localPlayerDying: true);

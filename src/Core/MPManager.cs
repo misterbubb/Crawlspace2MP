@@ -1,3 +1,4 @@
+using TMPro;
 using UnityEngine;
 
 namespace Crawlspace2MP
@@ -8,7 +9,7 @@ namespace Crawlspace2MP
         public static MPManager Instance { get; private set; }
 
         public PlayerSync PlayerSync { get; private set; }
-        /// <summary>The active connection: online through Epic, Steam, or the same Wi-Fi.</summary>
+        /// <summary>The active connection: online through Epic, or the same Wi-Fi.</summary>
         public INetworkTransport Network { get; private set; }
         public VoiceChat VoiceChat { get; private set; }
         public MultiplayerUI WorldUI { get; private set; }
@@ -26,7 +27,7 @@ namespace Crawlspace2MP
             set => _statusMessage = value;
         }
 
-        private string _statusMessage = "Starting...";
+        private string _statusMessage = "";
         private bool _networkReady = false;
 
         protected override void Awake()
@@ -55,10 +56,10 @@ namespace Crawlspace2MP
         public bool CanSwitchTransport => Network != null && Transports.Available.Count > 1
             && !Network.IsRunning && !Network.IsInLobby && !Network.IsJoining;
 
-        /// <summary>Moves on to the next available network.</summary>
-        public void SwitchTransport()
+        /// <summary>Moves to the next available network, or the previous one with -1.</summary>
+        public void SwitchTransport(int step = 1)
         {
-            if (CanSwitchTransport) SwitchTo(Transports.After(Network.Kind));
+            if (CanSwitchTransport) SwitchTo(Transports.After(Network.Kind, step));
         }
 
         /// <summary>True when that network is in use afterwards.</summary>
@@ -73,7 +74,7 @@ namespace Crawlspace2MP
             // Stay on the network that worked instead of leaving the player on one that cannot connect.
             Transports.Chosen(before);
             ReplaceTransport(before);
-            _statusMessage = $"{kind} could not start, see the log";
+            _statusMessage = $"{kind} could not start";
             return false;
         }
 
@@ -86,7 +87,7 @@ namespace Crawlspace2MP
                 ReplaceTransport(Transports.After(Network.Kind));
                 if (_networkReady) break;
             }
-            _statusMessage = $"{failed} could not start, see the log";
+            _statusMessage = $"{failed} could not start";
         }
 
         private void ReplaceTransport(TransportKind kind)
@@ -128,12 +129,12 @@ namespace Crawlspace2MP
             _networkReady = Network.Initialize();
             if (_networkReady)
             {
-                _statusMessage = $"Welcome, {Network.GetPlayerName()}!";
+                _statusMessage = "";
                 Plugin.Log.LogInfo($"Using {Network.DisplayName} networking");
             }
             else
             {
-                _statusMessage = $"{Network.DisplayName} init failed! Is {Network.DisplayName} running?";
+                _statusMessage = $"{Network.DisplayName} could not start";
                 Plugin.Log.LogError($"Failed to initialize {Network.DisplayName}");
             }
         }
@@ -149,15 +150,18 @@ namespace Crawlspace2MP
         private void OnLobbyCreated(string lobbyId)
         {
             PlayerSync?.ResetDoorReadyState();
-            _statusMessage = "Lobby created! Code auto-copied";
-
+            #if QUEST
+            _statusMessage = "Your game is open";
+#else
+            _statusMessage = "Your game is open and the code is copied";
+#endif
             GUIUtility.systemCopyBuffer = lobbyId;
         }
 
         private void OnLobbyJoined(string lobbyId)
         {
             PlayerSync?.ResetDoorReadyState();
-            _statusMessage = $"Joined {Network.GetHostName()}'s game!";
+            _statusMessage = $"Joined {Network.GetHostName()}";
         }
 
         private void OnJoinFailed(string reason)
@@ -167,7 +171,7 @@ namespace Crawlspace2MP
 
         private void OnPlayerJoined(string playerName)
         {
-            _statusMessage = $"{playerName} joined!";
+            _statusMessage = $"{playerName} joined";
         }
 
         private void OnPlayerLeft(string playerName)
@@ -175,7 +179,7 @@ namespace Crawlspace2MP
             _statusMessage = $"{playerName} left";
             if (Network.ConnectedPeerCount == 0)
             {
-                _statusMessage = IsHost ? "Waiting for players..." : "Disconnected";
+                _statusMessage = IsHost ? "Waiting for players" : "Disconnected";
             }
         }
 
@@ -183,19 +187,19 @@ namespace Crawlspace2MP
         {
             if (Network.ConnectedPeerCount == 0)
             {
-                _statusMessage = IsHost ? "Waiting for players..." : "Partner disconnected";
+                _statusMessage = IsHost ? "Waiting for players" : "Partner disconnected";
             }
         }
 
         private void OnVersionMismatch(string message)
         {
-            _statusMessage = $"⚠️ {message}";
+            _statusMessage = message;
             Plugin.Log.LogWarning($"Version mismatch: {message}");
         }
 
         private void OnBecameHost()
         {
-            _statusMessage = "You are now the host!";
+            _statusMessage = "You are the host now";
         }
 
         private void OnSceneLoadedForLobby(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
@@ -244,52 +248,14 @@ namespace Crawlspace2MP
             }
         }
 
-        private GameObject CreateTutorialSign()
+        private static GameObject CreateTutorialSign()
         {
-            var sign = new GameObject("MP_TutorialSign");
-            sign.transform.position = new Vector3(-0.2434f, 1.782f, -3.8182f);
-            sign.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
-
-            var canvas = sign.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.WorldSpace;
-            canvas.sortingOrder = 90;
-
-            var crt = canvas.GetComponent<RectTransform>();
-            crt.sizeDelta = new Vector2(400f, 120f);
-            crt.localScale = Vector3.one * 0.001f;
-
-            var bg = UiObject.Create("BG");
-            bg.transform.SetParent(crt, false);
-            var bgImg = bg.AddComponent<UnityEngine.UI.Image>();
-            bgImg.color = new UnityEngine.Color(0.07f, 0.07f, 0.12f, 0.9f);
-            var bgR = bg.GetComponent<RectTransform>();
-            bgR.anchorMin = Vector2.zero; bgR.anchorMax = Vector2.one;
-            bgR.offsetMin = bgR.offsetMax = Vector2.zero;
-            var ol = bg.AddComponent<UnityEngine.UI.Outline>();
-            ol.effectColor = new UnityEngine.Color(1f, 0.85f, 0.45f, 0.5f);
-            ol.effectDistance = new Vector2(2, 2);
-
-            var textObj = UiObject.Create("Text");
-            textObj.transform.SetParent(crt, false);
-            var textR = textObj.GetComponent<RectTransform>();
-            textR.anchorMin = Vector2.zero; textR.anchorMax = Vector2.one;
-            textR.offsetMin = new Vector2(12, 8); textR.offsetMax = new Vector2(-12, -8);
-
-            var text = textObj.AddComponent<UnityEngine.UI.Text>();
-#if QUEST
-            // Creating OS fonts was stripped from the Quest build.
-            UnityEngine.Font font = null;
-#else
-            var font = UnityEngine.Font.CreateDynamicFontFromOSFont("Arial", 16);
-#endif
-            if (font == null) font = Resources.GetBuiltinResource<UnityEngine.Font>("Arial.ttf");
-            text.font = font;
-            text.fontSize = 22;
-            text.alignment = TextAnchor.MiddleCenter;
-            text.color = new UnityEngine.Color(1f, 0.85f, 0.45f, 1f);
-            text.text = "You must complete Night 0\nbefore you can play multiplayer!";
-
-            return sign;
+            var board = new MenuBoard("MP_TutorialSign", 240f, 1.76f);
+            MenuKit.Label(board.Canvas, "Finish Night 0 first", 0f, 56f, MenuBoard.Width, 60f, MenuStyle.Heading,
+                MenuStyle.White, TextAlignmentOptions.Midline);
+            MenuKit.Label(board.Canvas, "After that you can play multiplayer here", 0f, 128f, MenuBoard.Width, 50f, MenuStyle.Small,
+                MenuStyle.Muted, TextAlignmentOptions.Midline);
+            return board.Root;
         }
 
         protected override void Update()
@@ -306,27 +272,27 @@ namespace Crawlspace2MP
             VoiceChat?.Update();
         }
 
-        public void HostGame(int maxPlayers = 4, bool friendsOnly = true)
+        public void HostGame(int maxPlayers = 4, bool codeOnly = true)
         {
-            StartHosting(maxPlayers, friendsOnly);
+            StartHosting(maxPlayers, codeOnly);
         }
 
         public void JoinLobby(ulong lobbyId)
         {
             if (!_networkReady)
             {
-                _statusMessage = $"{Network?.DisplayName} not initialized!";
+                _statusMessage = $"{Network?.DisplayName} is not ready yet";
                 return;
             }
 
             if (Network.IsRunning || Network.IsInLobby)
             {
-                _statusMessage = "Already in a session! Disconnect first.";
+                _statusMessage = "Leave this game first";
                 return;
             }
 
             Network.JoinLobby(lobbyId.ToString());
-            _statusMessage = "Joining lobby...";
+            _statusMessage = "Joining";
         }
 
         private string _lastLobbyId = "";
@@ -338,19 +304,19 @@ namespace Crawlspace2MP
             Disconnect();
         }
 
-        private void StartHosting(int maxPlayers, bool friendsOnly)
+        private void StartHosting(int maxPlayers, bool codeOnly)
         {
             string currentScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
             bool isLobbyScene = currentScene.Equals("Home", System.StringComparison.OrdinalIgnoreCase);
             if (!isLobbyScene)
             {
-                _statusMessage = "Return to Home to host!";
+                _statusMessage = "Go Home first to host";
                 return;
             }
 
             if (!_networkReady)
             {
-                _statusMessage = $"{Network?.DisplayName} not initialized!";
+                _statusMessage = $"{Network?.DisplayName} is not ready yet";
                 return;
             }
 
@@ -358,19 +324,19 @@ namespace Crawlspace2MP
             {
                 if (Network.IsHost)
                 {
-                    _statusMessage = "Already hosting!";
+                    _statusMessage = "Already hosting";
                 }
                 else
                 {
-                    _statusMessage = "Already in a session! Disconnect first.";
+                    _statusMessage = "Leave this game first";
                 }
                 return;
             }
 
             try
             {
-                Network.StartHost(0, maxPlayers, friendsOnly);
-                _statusMessage = "Creating lobby...";
+                Network.StartHost(0, maxPlayers, codeOnly);
+                _statusMessage = "Opening your game";
                 Plugin.Log.LogInfo($"Starting {Network.DisplayName} host...");
             }
             catch (System.Exception ex)
@@ -390,7 +356,7 @@ namespace Crawlspace2MP
                 // Cleanup detaches the per-session systems from the network. Recreate them
                 // so this manager can host or join another lobby without reloading.
                 if (Network != null) CreateSessionSystems();
-                _statusMessage = "Disconnected";
+                _statusMessage = "You left the game";
                 Plugin.Log.LogInfo("Disconnected");
             }
             catch (System.Exception ex)

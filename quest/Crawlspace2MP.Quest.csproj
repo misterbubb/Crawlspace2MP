@@ -1,49 +1,44 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Standalone Quest build (LemonLoader, IL2CPP). Compiles the same src folder as the PC build with QUEST defined.
-       See BUILDING.md in this folder for where the references come from. -->
+  <!-- The standalone Quest version, a LemonLoader mod. Builds the same code as the PC version, with QUEST defined.
+       BUILDING.md in this folder says where the references come from. -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
-    <AssemblyName>Crawlspace2MP.Quest</AssemblyName>
-    <LangVersion>latest</LangVersion>
     <DefineConstants>$(DefineConstants);QUEST</DefineConstants>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
-    <GenerateDependencyFile>false</GenerateDependencyFile>
-    <DebugType>none</DebugType>
-    <NoWarn>$(NoWarn);CS1701;CS1702</NoWarn>
-    <LoaderDir Condition="'$(LoaderDir)' == ''">..\lib\quest\loader</LoaderDir>
-    <InteropDir Condition="'$(InteropDir)' == ''">..\lib\quest\interop</InteropDir>
-    <StageDir>..\artifacts\quest</StageDir>
+    <NoWarn>$(NoWarn);CS1701;CS1702;CA1416</NoWarn>
+    <LoaderDlls>$(Root)lib\quest\loader\</LoaderDlls>
+    <GameDlls>$(Root)lib\quest\interop\</GameDlls>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\src\**\*.cs" Exclude="..\src\Preloader\**" />
-    <Reference Include="$(LoaderDir)\MelonLoader.dll;$(LoaderDir)\0Harmony.dll;$(LoaderDir)\Il2CppInterop.Runtime.dll;$(LoaderDir)\Il2CppInterop.Common.dll" Private="false" />
-    <Reference Include="$(InteropDir)\*.dll" Private="false" />
+    <Reference Include="$(LoaderDlls)MelonLoader.dll;$(LoaderDlls)0Harmony.dll;$(LoaderDlls)Il2CppInterop.Runtime.dll;$(LoaderDlls)Il2CppInterop.Common.dll;$(LoaderDlls)JNISharp.dll" Private="false" />
+    <Reference Include="$(GameDlls)*.dll" Private="false" />
     <!-- Optional helmet. Without it other players get a simple look. -->
     <EmbeddedResource Include="mpassets.quest" LogicalName="mpassets.quest" Condition="Exists('mpassets.quest')" />
+    <EosFile Include="$(Root)lib\eos\libEOSSDK.so;$(Root)lib\eos\*.dex" />
+    <ReleaseFile Include="README.md;$(Root)LICENSE" />
   </ItemGroup>
 
-  <!-- Online play, see the PC project. -->
-  <PropertyGroup Condition="Exists('..\lib\eos\csharp')">
-    <DefineConstants>$(DefineConstants);EOS;EOS_PLATFORM_WINDOWS_64</DefineConstants>
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  <!-- Without the references, only the PC version is built. -->
+  <PropertyGroup Condition="!Exists('$(GameDlls)Assembly-CSharp.dll') or !Exists('$(LoaderDlls)MelonLoader.dll')">
+    <SkipQuest>true</SkipQuest>
+    <NoWarn>$(NoWarn);CS2008</NoWarn>
   </PropertyGroup>
-  <ItemGroup Condition="Exists('..\lib\eos\csharp')">
-    <Compile Include="..\lib\eos\csharp\**\*.cs" />
-    <Reference Include="$(LoaderDir)\JNISharp.dll" Private="false" />
+  <PropertyGroup Condition="'$(SkipQuest)' != 'true'">
+    <ReleaseName>Crawlspace2MP-Quest</ReleaseName>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(SkipQuest)' == 'true'">
+    <Compile Remove="@(Compile)" />
+    <Reference Remove="@(Reference)" />
   </ItemGroup>
-  <ItemGroup>
-    <EmbeddedResource Include="..\local\Crawlspace2MP.eos.txt" LogicalName="Crawlspace2MP.eos.txt" Condition="Exists('..\local\Crawlspace2MP.eos.txt')" />
-    <EosFile Include="..\lib\eos\libEOSSDK.so;..\lib\eos\*.dex" />
-  </ItemGroup>
+  <Target Name="ReportSkippedQuest" BeforeTargets="CoreCompile" Condition="'$(SkipQuest)' == 'true'">
+    <Warning Text="The Quest version was not built, because its references are missing. See quest/BUILDING.md." />
+  </Target>
 
   <!-- Epic's files travel inside the mod, which unpacks them on the headset (EosPackage.cs). Players only copy one file. -->
-  <Target Name="PackEos" BeforeTargets="BeforeBuild" Condition="Exists('..\lib\eos\libEOSSDK.so')">
+  <Target Name="PackEos" BeforeTargets="AssignTargetPaths" Condition="'$(SkipQuest)' != 'true' and Exists('$(Root)lib\eos\libEOSSDK.so')">
     <PropertyGroup>
-      <EosFolder>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)eos</EosFolder>
-      <EosPackage>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)eos.quest.zip</EosPackage>
+      <EosFolder>$(IntermediateOutputPath)eos</EosFolder>
+      <EosPackage>$(IntermediateOutputPath)eos.quest.zip</EosPackage>
     </PropertyGroup>
     <RemoveDir Directories="$(EosFolder)" />
     <Copy SourceFiles="@(EosFile)" DestinationFolder="$(EosFolder)" />
@@ -51,12 +46,5 @@
     <ItemGroup>
       <EmbeddedResource Include="$(EosPackage)" LogicalName="eos.quest.zip" />
     </ItemGroup>
-  </Target>
-
-  <!-- What goes into the release zip. -->
-  <Target Name="StageQuest" AfterTargets="Build">
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(StageDir)" />
-    <Copy SourceFiles="README.md;..\LICENSE;..\THIRD-PARTY-NOTICES.md" DestinationFolder="$(StageDir)" />
-    <Message Text="Staged the Quest files under artifacts\quest" Importance="high" />
   </Target>
 </Project>

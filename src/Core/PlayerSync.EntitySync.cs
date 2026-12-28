@@ -875,19 +875,6 @@ namespace Crawlspace2MP
         private bool _isReceivingJeffFlash = false;
         public bool IsReceivingJeffFlash => _isReceivingJeffFlash;
 
-        public List<Vector3> GetRemotePlayerPositions()
-        {
-            var positions = new List<Vector3>();
-            foreach (var remote in _remotePlayers.Values)
-            {
-                if (remote.Head != null)
-                {
-                    positions.Add(remote.Head.transform.position);
-                }
-            }
-            return positions;
-        }
-
         // Get a specific remote player's position by peer ID (for voice chat)
         public Vector3? GetRemotePlayerPosition(int peerId)
         {

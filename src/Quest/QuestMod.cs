@@ -104,7 +104,7 @@ namespace Crawlspace2MP
             var category = MelonPreferences.CreateCategory("Crawlspace2MP");
             var name = category.CreateEntry("PlayerName", $"Quest {new System.Random().Next(100, 1000)}", "Name shown to other players");
             var verbose = category.CreateEntry("VerboseLogging", false, "Detailed diagnostic logging. Turn this on when reporting bugs");
-            _network = category.CreateEntry("Network", "", "How to connect: Online or Wifi. The NETWORK button in the menu changes this");
+            _network = category.CreateEntry("Network", "", "How to connect: Online or Wifi. The menu changes this");
             MelonPreferences.Save();
             PlayerName = string.IsNullOrWhiteSpace(name.Value) ? "Quest Player" : name.Value.Trim();
             VerboseLogging = verbose.Value;

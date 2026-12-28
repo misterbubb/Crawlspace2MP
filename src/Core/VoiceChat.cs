@@ -28,6 +28,20 @@ namespace Crawlspace2MP
         private IVoiceBackend _backend;
         private PacketWriter _writer = new PacketWriter(1024 * 24);
 
+        /// <summary>Players that this player does not want to hear, until the game is closed.</summary>
+        private static readonly HashSet<ulong> MutedPlayers = new HashSet<ulong>();
+
+        public bool IsMuted(ulong playerId) => MutedPlayers.Contains(playerId);
+
+        public void SetMuted(ulong playerId, bool muted)
+        {
+            if (playerId == 0) return;
+            if (!muted) MutedPlayers.Remove(playerId);
+            else if (MutedPlayers.Add(playerId))
+                foreach (var voice in _voicePlayers)
+                    if (voice.Value != null && _network.GetPeerPlayerId(voice.Key) == playerId) voice.Value.ClearQueuedAudio();
+        }
+
         public void StepReceiveGain(int direction)
         {
             if (direction == 0) return;
@@ -53,18 +67,12 @@ namespace Crawlspace2MP
         public void Initialize(INetworkTransport network)
         {
             _network = network;
-#if QUEST
             _backend = new MicrophoneVoiceBackend();
-#else
-            _backend = network.SupportsSteamVoice ? (IVoiceBackend)new SteamVoiceBackend() : new MicrophoneVoiceBackend();
-#endif
         }
 
         public void Update()
         {
             if (_network == null || !_network.IsConnected) return;
-            // Steam lobbies keep their original behavior: turning the mic off also stops incoming voice.
-            if (!Enabled && _network.SupportsSteamVoice) return;
             if (_backend.SampleRate == 0) return;
             UpdateRecording();
             UpdateVoicePlayerPositions();
@@ -108,7 +116,7 @@ namespace Crawlspace2MP
         public void OnVoiceDataReceived(int peerId, PacketReader reader)
         {
             PacketsReceived++;
-            if (!Enabled && _network.SupportsSteamVoice) return;
+            if (MutedPlayers.Contains(_network.GetPeerPlayerId(peerId))) return;
             if (_backend.SampleRate == 0) return;
 
             bool senderIsGhost = reader.GetBool();

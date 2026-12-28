@@ -25,6 +25,7 @@ namespace Crawlspace2MP
 
         private Dictionary<int, RemotePlayer> _remotePlayers = new Dictionary<int, RemotePlayer>();
         private readonly HashSet<int> _readyPeers = new HashSet<int>();
+        private readonly HashSet<ulong> _remoteReadyPlayers = new HashSet<ulong>(); // From the host, by player ID
         private bool _localReadyForNight;
         private bool _localReadyConfirmed;
         private float _lastReadyRequestTime;
@@ -388,6 +389,7 @@ namespace Crawlspace2MP
 
         private void OnPeerDisconnected(int peerId)
         {
+            RecordPeerLeft(peerId);
             _connectedPeerIds.Remove(peerId);
             _readyPeers.Remove(peerId);
             _peerVersions.Remove(peerId);
@@ -464,6 +466,7 @@ namespace Crawlspace2MP
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             string previousScene = _lastScene;
+            TrackNight(scene.name);
             GameModeRegistry.SceneChanged(CreateGameModeContext(), previousScene, scene.name);
             Plugin.LogDebug($"OnSceneLoaded: {scene.name}, IsGhost={_localIsGhost}");
             _exitDoorTransitionStarted = false;
