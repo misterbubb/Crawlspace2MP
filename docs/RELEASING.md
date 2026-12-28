@@ -5,34 +5,29 @@ For maintainers.
 ## Before a release
 
 1. Set the same version in `src/Patches/Plugin.cs`, `Thunderstore/manifest.json` and `Thunderstore/thunderstore.toml`.
-2. Describe the changes in `Thunderstore/CHANGELOG.md`.
-3. Test the exact files that will be published, on PC and Quest.
+2. Describe the changes in `Thunderstore/CHANGELOG.md`. The GitHub release uses that text.
+3. Run `dotnet build` and test the two files in `artifacts/release`, on PC and Quest.
+4. Push to `main`.
 
-A release has two files: the Thunderstore package for PC, and `Crawlspace2MP-Quest` for the headset.
+## Release
 
-## By hand
+On GitHub, open **Actions > Release** and press **Run workflow**. It builds the mod for PC and Quest, makes a GitHub release with both files, and uploads the PC version to Thunderstore. Untick the box to leave out Thunderstore.
 
-1. Run `dotnet build`. Both files are in `artifacts/release`.
-2. Test them, then create a GitHub release with the version as its tag and attach both.
-3. Upload the `Bub-Crawlspace2MP` file to Thunderstore.
+If a step fails, fix the cause and use **Re-run failed jobs**. A GitHub release that already exists is left as it is, and Thunderstore gets the file from it.
 
-## With GitHub Actions
+The other workflow, **Build and validate**, only checks that every push still builds. Its file has no Quest version and no online play, so do not give it to players.
 
-Pushing a `vMAJOR.MINOR.PATCH` tag builds both files and prepares a GitHub release. **Actions > Build and validate** builds them without releasing. **Actions > Publish to Thunderstore** then uploads the package of an existing GitHub release, so a release can also stay on GitHub only.
+## What it needs
 
-The workflows stop when versions don't match, a release already exists, or anything needed for online play or Quest is missing.
+These are in the settings of the repository, under **Secrets and variables > Actions**:
 
-They need this setup in the repository settings:
+| Secret | Value |
+| --- | --- |
+| `GAME_REFERENCE_ARCHIVE_URL` | Link to the private ZIP with the files from [`lib/README.md`](../lib/README.md) |
+| `GAME_REFERENCE_ARCHIVE_TOKEN` | A token that can read it |
+| `EOS_CONFIG` | The text of `Crawlspace2MP.eos.txt` |
+| `TCLI_AUTH_TOKEN` | Token of a service account of the Thunderstore team. It can also be in the environment `thunderstore-release` |
 
-| Kind | Name | Value |
-| --- | --- | --- |
-| Secret | `GAME_REFERENCE_ARCHIVE_URL` | Private link to a ZIP with the files from [`lib/README.md`](../lib/README.md) |
-| Secret | `GAME_REFERENCE_ARCHIVE_TOKEN` | Only if that link needs a token |
-| Secret | `EOS_CONFIG` | The text of `Crawlspace2MP.eos.txt`, used for releases only |
-| Variable | `THUNDERSTORE_NAMESPACE` | The Thunderstore team, `Bub` |
-| Environment | `github-release` | With required reviewers |
-| Environment | `thunderstore-release` | With required reviewers and the secret `TCLI_AUTH_TOKEN` |
-
-Pull requests from forks cannot use these secrets, so their build stops early. Check such changes on a branch of this repository.
+The ZIP has to be updated when the game, `lib/mpassets`, `quest/mpassets.quest` or Epic's SDK changes.
 
 Never commit game files, credentials or the archive.

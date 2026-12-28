@@ -1,0 +1,106 @@
+name: Release
+
+# Started by hand with the "Run workflow" button. Builds the mod for PC and Quest, puts both files in a GitHub release
+# and uploads the PC version to Thunderstore. The version is the one in Thunderstore/manifest.json.
+on:
+  workflow_dispatch:
+    inputs:
+      thunderstore:
+        description: Also upload to Thunderstore
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: version
+        name: Check that the version is the same everywhere
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -ne 'refs/heads/main') { throw 'Releases are made from main.' }
+          $version = (Get-Content Thunderstore/manifest.json -Raw | ConvertFrom-Json).version_number
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "The version in Thunderstore/manifest.json is not like 1.2.3: $version" }
+          $quoted = [regex]::Escape($version)
+          if (-not (Select-String -Path src/Patches/Plugin.cs -Pattern "PLUGIN_VERSION = `"$quoted`"" -Quiet)) { throw "src/Patches/Plugin.cs does not have version $version." }
+          if (-not (Select-String -Path Thunderstore/thunderstore.toml -Pattern "versionNumber = `"$quoted`"" -Quiet)) { throw "Thunderstore/thunderstore.toml does not have version $version." }
+          if (-not (Select-String -Path Thunderstore/CHANGELOG.md -Pattern "^## \[$quoted\]" -Quiet)) { throw "Thunderstore/CHANGELOG.md has no entry for $version." }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "## Crawlspace2MP $version" >> $env:GITHUB_STEP_SUMMARY
+
+  build:
+    needs: version
+    uses: ./.github/workflows/build.yml
+    with:
+      release: true
+    secrets: inherit
+
+  github:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: release
+          path: files
+      - name: Make the GitHub release
+        shell: pwsh
+        run: |
+          gh release view $env:VERSION *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "::notice::GitHub release $env:VERSION already exists, so it stays as it is."
+            exit 0
+          }
+          $notes = @()
+          $inside = $false
+          foreach ($line in Get-Content Thunderstore/CHANGELOG.md) {
+            if ($line -match '^## \[(.+)\]') { $inside = $matches[1] -eq $env:VERSION; continue }
+            if ($inside) { $notes += $line }
+          }
+          $notes += '', "**PC:** ``Bub-Crawlspace2MP-$env:VERSION.zip``, or get it on Thunderstore"
+          $notes += '', "**Quest:** ``Crawlspace2MP-Quest-$env:VERSION.zip``, then follow the [Quest guide](https://github.com/$env:GITHUB_REPOSITORY/blob/main/quest/README.md)"
+          Set-Content notes.md $notes
+          gh release create $env:VERSION "files/Bub-Crawlspace2MP-$env:VERSION.zip" "files/Crawlspace2MP-Quest-$env:VERSION.zip" --title $env:VERSION --notes-file notes.md --target $env:GITHUB_SHA
+          exit $LASTEXITCODE
+
+  thunderstore:
+    if: inputs.thunderstore
+    needs: [version, github]
+    runs-on: ubuntu-latest
+    environment: thunderstore-release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+      TCLI_AUTH_TOKEN: ${{ secrets.TCLI_AUTH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Upload the PC version to Thunderstore
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TCLI_AUTH_TOKEN)) { throw 'The secret TCLI_AUTH_TOKEN is missing. It is the token of a service account of the Thunderstore team.' }
+          # The same file that players get on GitHub.
+          gh release download $env:VERSION --pattern "Bub-Crawlspace2MP-$env:VERSION.zip"
+          if ($LASTEXITCODE -ne 0) { throw "GitHub release $env:VERSION has no Bub-Crawlspace2MP-$env:VERSION.zip." }
+          dotnet tool install tcli --version 0.2.4 --tool-path tools
+          if ($LASTEXITCODE -ne 0) { throw "Thunderstore's upload tool could not be installed." }
+          ./tools/tcli publish --file "Bub-Crawlspace2MP-$env:VERSION.zip" --config-path Thunderstore/thunderstore.toml
+          exit $LASTEXITCODE
