@@ -39,10 +39,23 @@
     <EosFile Include="..\lib\eos\libEOSSDK.so;..\lib\eos\*.dex" />
   </ItemGroup>
 
-  <!-- Laid out like the MelonLoader folder on the headset, so that players can copy it over as it is. -->
+  <!-- Epic's files travel inside the mod, which unpacks them on the headset (EosPackage.cs). Players only copy one file. -->
+  <Target Name="PackEos" BeforeTargets="BeforeBuild" Condition="Exists('..\lib\eos\libEOSSDK.so')">
+    <PropertyGroup>
+      <EosFolder>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)eos</EosFolder>
+      <EosPackage>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)eos.quest.zip</EosPackage>
+    </PropertyGroup>
+    <RemoveDir Directories="$(EosFolder)" />
+    <Copy SourceFiles="@(EosFile)" DestinationFolder="$(EosFolder)" />
+    <ZipDirectory SourceDirectory="$(EosFolder)" DestinationFile="$(EosPackage)" Overwrite="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(EosPackage)" LogicalName="eos.quest.zip" />
+    </ItemGroup>
+  </Target>
+
+  <!-- What goes into the release zip. -->
   <Target Name="StageQuest" AfterTargets="Build">
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(StageDir)\Mods" />
-    <Copy SourceFiles="@(EosFile)" DestinationFolder="$(StageDir)\UserData\Crawlspace2MP\eos" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(StageDir)" />
     <Copy SourceFiles="README.md;..\LICENSE;..\THIRD-PARTY-NOTICES.md" DestinationFolder="$(StageDir)" />
     <Message Text="Staged the Quest files under artifacts\quest" Importance="high" />
   </Target>

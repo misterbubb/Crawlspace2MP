@@ -66,7 +66,6 @@ namespace Crawlspace2MP
                 if (_starting == null)
                 {
                     _startError = null;
-                    Transports.OnlineStarting();
                     _starting = StartSteps();
                 }
                 if (_starting.MoveNext()) return EosStart.Working;
@@ -84,6 +83,8 @@ namespace Crawlspace2MP
         /// <summary>One step per frame, see Start.</summary>
         private IEnumerator<bool> StartSteps()
         {
+            foreach (bool step in EosLibrary.Prepare()) yield return step;
+            Transports.OnlineStarting();
             foreach (bool step in EosLibrary.Load()) yield return step;
 
             Plugin.LogDebug("[EOS] starting the platform");

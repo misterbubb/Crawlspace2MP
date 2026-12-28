@@ -30,7 +30,7 @@ Tested on Quest 3 with game version 1.9. Quest 2, Pro and 3S should work but hav
 
 1. On the PC, extract the `Crawlspace2MP-Quest` zip.
 2. Open the headset in File Explorer and go to `MelonLoader`, then `com.DefaultCompany.VRFighter`.
-3. Copy the `Mods` and `UserData` folders from the zip into it. If Windows asks, merge the folders.
+3. Copy `Crawlspace2MP.Quest.dll` from the zip into the `Mods` folder.
 
 ## Step 3: Play
 
@@ -53,5 +53,5 @@ Everyone needs the same version of the mod.
 - **Stuck on the loading screen the first time:** give it 10 minutes with the headset on. Then close the game and start it again. You don't need to patch it again.
 - **The game closes while it is starting:** start it again and keep the headset on. This can happen when the headset loses tracking during the start.
 - **No multiplayer menu:** check that `Crawlspace2MP.Quest.dll` is in `MelonLoader/com.DefaultCompany.VRFighter/Mods`.
-- **Online is missing under NETWORK:** copy the `UserData` folder from the zip again.
+- **Online is missing under NETWORK:** download the zip again and repeat step 2.
 - **Anything else:** [report it](https://github.com/misterbubb/Crawlspace2MP/issues) and attach the newest `mp_` log file from `MelonLoader/com.DefaultCompany.VRFighter/UserData/Crawlspace2MP`.

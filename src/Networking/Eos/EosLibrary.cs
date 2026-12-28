@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 #if QUEST
 using NativeLibrary = System.Runtime.InteropServices.NativeLibrary;
@@ -22,15 +23,15 @@ namespace Crawlspace2MP
         private static IntPtr _handle;
         private static bool _resolving;
 
-        public static string Folder => Path.Combine(QuestMod.DataFolder, "eos");
-        private static string LibraryPath => Path.Combine(Folder, "libEOSSDK.so");
+        private static string PrivateFolder => "/data/data/" + MelonLoader.Utils.MelonEnvironment.PackageName;
+        private static string Folder => PrivateFolder + "/c2mp_eos";
+        private static string LibraryPath => PrivateFolder + "/c2mp_eos/libEOSSDK.so";
 
         /// <summary>Null when everything is in place.</summary>
-        public static string Problem()
-        {
-            if (!File.Exists(LibraryPath)) return "eos/libEOSSDK.so is missing";
-            return Directory.GetFiles(Folder, "*.dex").Length == 0 ? "eos/classes.dex is missing" : null;
-        }
+        public static string Problem() => EosPackage.Included ? null : "this build does not contain Epic's files";
+
+        /// <summary>The part of loading that cannot crash the game, one step per frame.</summary>
+        public static IEnumerable<bool> Prepare() => EosPackage.Unpack(EosPackage.Open(), Folder);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate int OnLoad(IntPtr javaVm, IntPtr reserved);
@@ -59,7 +60,7 @@ namespace Crawlspace2MP
             yield return true;
 
             QuestJava.Start();
-            foreach (string dex in CopyDex())
+            foreach (string dex in Directory.GetFiles(Folder, "*.dex").OrderBy(file => file, StringComparer.Ordinal))
             {
                 Step("adding " + Path.GetFileName(dex));
                 AddDex(dex);
@@ -84,35 +85,7 @@ namespace Crawlspace2MP
             yield return true;
         }
 
-        private static string PrivateFolder => "/data/data/" + MelonLoader.Utils.MelonEnvironment.PackageName;
-
         private static void Step(string what) => Plugin.LogDebug("[EOS] " + what);
-
-        /// <summary>
-        /// Android only runs Java code from files that belong to the app, which shared storage does not provide,
-        /// and newer versions also want them read-only.
-        /// </summary>
-        private static string[] CopyDex()
-        {
-            string target = PrivateFolder + "/c2mp_eos";
-            Directory.CreateDirectory(target);
-            string[] parts = Directory.GetFiles(Folder, "*.dex");
-            Array.Sort(parts, StringComparer.Ordinal);
-            for (int i = 0; i < parts.Length; i++)
-            {
-                string copy = Path.Combine(target, Path.GetFileName(parts[i]));
-                if (!File.Exists(copy) || new FileInfo(copy).Length != new FileInfo(parts[i]).Length)
-                {
-                    Step("copying " + Path.GetFileName(copy));
-                    File.Delete(copy);
-                    using (var from = File.OpenRead(parts[i]))
-                    using (var to = File.Create(copy)) from.CopyTo(to);
-                    File.SetUnixFileMode(copy, UnixFileMode.UserRead);
-                }
-                parts[i] = copy;
-            }
-            return parts;
-        }
 
         private static void AddDex(string path)
         {
@@ -131,6 +104,8 @@ namespace Crawlspace2MP
 
         /// <summary>Null when everything is in place.</summary>
         public static string Problem() => File.Exists(LibraryPath) ? null : FileName + " is missing";
+
+        public static IEnumerable<bool> Prepare() { yield break; }
 
         [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr LoadLibrary(string path);
